@@ -388,6 +388,7 @@ export default function ScheduleScreen() {
     numPlayers,
     getPlayerById,
     totalMatchesCompleted,
+    completedRoundsCount,
   } = useSchedule();
 
   const [setupVisible, setSetupVisible] = useState(false);
@@ -443,7 +444,8 @@ export default function ScheduleScreen() {
         {/* Match list */}
         <Text style={styles.sectionTitle}>Upcoming Matches</Text>
         {(() => {
-          const batchOffset = totalMatchesCompleted - matches.filter((m) => m.completed).length;
+          const matchesPerRound = (numPlayers * (numPlayers - 1)) / 2;
+          const roundBase = completedRoundsCount * matchesPerRound;
           
           // Queue logic: Upcoming first, then Completed
           const upcoming = matches.map((m, i) => ({ ...m, originalIdx: i })).filter(m => !m.completed);
@@ -454,7 +456,7 @@ export default function ScheduleScreen() {
             <MatchRow
               key={match.id}
               match={match}
-              index={batchOffset + match.originalIdx}
+              index={roundBase + match.originalIdx}
               isActive={
                 sessionStarted && match.originalIdx === currentMatchIndex && !match.completed
               }

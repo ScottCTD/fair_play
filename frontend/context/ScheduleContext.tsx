@@ -23,6 +23,7 @@ export type ScheduleState = {
   currentMatchIndex: number;
   sessionStarted: boolean;
   cumulativeStats: Record<string, PlayerTally>;
+  completedRoundsCount: number;
 };
 
 const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000/api";
@@ -138,6 +139,7 @@ type ScheduleContextType = {
   currentMatchIndex: number;
   sessionStarted: boolean;
   cumulativeStats: Record<string, PlayerTally>;
+  completedRoundsCount: number;
   isLoading: boolean;
   totalMatchesCompleted: number;
   startSession: (numPlayers: number, playerNames: string[]) => void;
@@ -160,6 +162,7 @@ export function ScheduleProvider({ children }: { children: React.ReactNode }) {
   const [currentMatchIndex, setCurrentMatchIndex] = useState(0);
   const [sessionStarted, setSessionStarted] = useState(false);
   const [cumulativeStats, setCumulativeStats] = useState<Record<string, PlayerTally>>({});
+  const [completedRoundsCount, setCompletedRoundsCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
 
   const totalMatchesCompleted = useMemo(() => {
@@ -181,6 +184,7 @@ export function ScheduleProvider({ children }: { children: React.ReactNode }) {
           setCurrentMatchIndex(saved.currentMatchIndex);
           setSessionStarted(saved.sessionStarted);
           setCumulativeStats(saved.cumulativeStats ?? {});
+          setCompletedRoundsCount(saved.completedRoundsCount ?? 0);
         }
       } catch (e) {
         console.warn("Failed to load local state", e);
@@ -199,7 +203,8 @@ export function ScheduleProvider({ children }: { children: React.ReactNode }) {
       m: Match[],
       idx: number,
       started: boolean,
-      cumul: Record<string, PlayerTally>
+      cumul: Record<string, PlayerTally>,
+      roundsCompleted: number
     ) => {
       const state: ScheduleState = {
         numPlayers: n,
@@ -208,6 +213,7 @@ export function ScheduleProvider({ children }: { children: React.ReactNode }) {
         currentMatchIndex: idx,
         sessionStarted: started,
         cumulativeStats: cumul,
+        completedRoundsCount: roundsCompleted,
       };
       
       try {
@@ -241,7 +247,8 @@ export function ScheduleProvider({ children }: { children: React.ReactNode }) {
       setCurrentMatchIndex(0);
       setSessionStarted(true);
       setCumulativeStats({});
-      persist(n, newPlayers, newMatches, 0, true, {});
+      setCompletedRoundsCount(0);
+      persist(n, newPlayers, newMatches, 0, true, {}, 0);
     },
     [persist]
   );
@@ -257,18 +264,20 @@ export function ScheduleProvider({ children }: { children: React.ReactNode }) {
         // Seamlessly start next batch
         const newCumul = tallyMatches(updatedMatches, cumulativeStats);
         const freshMatches = generateSchedule(numPlayers);
+        const newRoundsCount = completedRoundsCount + 1;
         
         setMatches(freshMatches);
         setCurrentMatchIndex(0);
         setCumulativeStats(newCumul);
-        persist(numPlayers, players, freshMatches, 0, sessionStarted, newCumul);
+        setCompletedRoundsCount(newRoundsCount);
+        persist(numPlayers, players, freshMatches, 0, sessionStarted, newCumul, newRoundsCount);
       } else {
         setMatches(updatedMatches);
         setCurrentMatchIndex(nextIdx);
-        persist(numPlayers, players, updatedMatches, nextIdx, sessionStarted, cumulativeStats);
+        persist(numPlayers, players, updatedMatches, nextIdx, sessionStarted, cumulativeStats, completedRoundsCount);
       }
     },
-    [currentMatchIndex, matches, numPlayers, players, sessionStarted, cumulativeStats, persist]
+    [currentMatchIndex, matches, numPlayers, players, sessionStarted, cumulativeStats, completedRoundsCount, persist]
   );
 
   const resetSession = useCallback(() => {
@@ -277,13 +286,14 @@ export function ScheduleProvider({ children }: { children: React.ReactNode }) {
     setCurrentMatchIndex(0);
     setSessionStarted(false);
     setCumulativeStats({});
-    persist(numPlayers, players, fresh, 0, false, {});
+    setCompletedRoundsCount(0);
+    persist(numPlayers, players, fresh, 0, false, {}, 0);
   }, [numPlayers, players, persist]);
 
   const resetStats = useCallback(() => {
     setCumulativeStats({});
-    persist(numPlayers, players, matches, currentMatchIndex, sessionStarted, {});
-  }, [numPlayers, players, matches, currentMatchIndex, sessionStarted, persist]);
+    persist(numPlayers, players, matches, currentMatchIndex, sessionStarted, {}, completedRoundsCount);
+  }, [numPlayers, players, matches, currentMatchIndex, sessionStarted, completedRoundsCount, persist]);
 
   const getPlayerById = useCallback(
     (id: string) => players.find((p) => p.id === id) ?? { id, name: id },
@@ -315,6 +325,7 @@ export function ScheduleProvider({ children }: { children: React.ReactNode }) {
         currentMatchIndex,
         sessionStarted,
         cumulativeStats,
+        completedRoundsCount,
         isLoading,
         totalMatchesCompleted,
         startSession,
