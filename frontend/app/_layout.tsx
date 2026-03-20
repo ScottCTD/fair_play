@@ -1,3 +1,12 @@
+/*
+CALLING SPEC:
+  Expo Router root layout for the whole app.
+
+Responsibilities:
+  - Load fonts and hold the splash screen until app providers are ready.
+  - Provide React Query, auth state, and protected route groups.
+*/
+
 import {
   Inter_400Regular,
   Inter_500Medium,
@@ -14,16 +23,24 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { ScheduleProvider } from "@/context/ScheduleContext";
+import { AuthProvider } from "@/features/auth/AuthProvider";
 
 SplashScreen.preventAutoHideAsync();
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      staleTime: 60_000,
+    },
+  },
+});
 
 function RootLayoutNav() {
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+      <Stack.Screen name="(app)" options={{ headerShown: false }} />
     </Stack>
   );
 }
@@ -50,9 +67,9 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <GestureHandlerRootView style={{ flex: 1 }}>
             <KeyboardProvider>
-              <ScheduleProvider>
+              <AuthProvider>
                 <RootLayoutNav />
-              </ScheduleProvider>
+              </AuthProvider>
             </KeyboardProvider>
           </GestureHandlerRootView>
         </QueryClientProvider>

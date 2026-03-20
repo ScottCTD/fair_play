@@ -1,3 +1,8 @@
+/*
+CALLING SPEC:
+  Expo Router fallback screen for unknown routes.
+*/
+
 import { Link } from "expo-router";
 import { View, Text, StyleSheet } from "react-native";
 import Colors from "@/constants/colors";
@@ -8,8 +13,8 @@ export default function NotFoundScreen() {
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Not Found</Text>
-      <Link href="/">
-        <Text style={styles.link}>Go to home screen</Text>
+      <Link href="/sign-in">
+        <Text style={styles.link}>Go to sign in</Text>
       </Link>
     </View>
   );

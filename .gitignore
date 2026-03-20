@@ -14,8 +14,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+/lib/
+/lib64/
 parts/
 sdist/
 var/
@@ -222,3 +222,9 @@ node_modules/
 dist/
 *.log
 .env*
+
+# Supabase CLI local link state (project ref, pooler URL — do not commit)
+supabase/.temp/
+
+# Playwright output
+frontend/test-results/
