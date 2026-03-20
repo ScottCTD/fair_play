@@ -5,132 +5,215 @@ CALLING SPEC:
   <CreateSessionModal
     visible={open}
     onClose={() => setOpen(false)}
-    onSubmit={(title, playerIds) => mutate({ title, playerIds })}
+    onSubmit={(payload) => mutate(payload)}
     players={activePlayers}
     isSubmitting={isPending}
   />
 
 UI behavior:
-  - Session title text input.
-  - Scrollable player checklist (3–8 required).
-  - Submit disabled until title + valid roster.
+  - Session title input.
+  - Table-count input.
+  - Default format preset selector.
+  - Scrollable player checklist (3+ required).
 */
 
-import React, { useEffect, useState } from "react";
-import { ScrollView } from "react-native";
+import React, { useEffect, useMemo, useState } from "react";
 
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
-import { View, Text, Pressable } from "@/tw";
+import { formatSeriesFormat } from "@/features/shared/format";
+import { View, Text, Pressable, ScrollView } from "@/tw";
 import type { PlayerRow } from "@/features/shared/types";
+
+const FORMAT_OPTIONS = [
+  { label: "BO1", targetWins: 1, maxGames: 1 },
+  { label: "BO3", targetWins: 2, maxGames: 3 },
+  { label: "BO5", targetWins: 3, maxGames: 5 },
+] as const;
+
+function defaultSessionTitle() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
 type Props = {
   isSubmitting: boolean;
   onClose: () => void;
-  onSubmit: (title: string, playerIds: string[]) => void;
+  onSubmit: (payload: {
+    defaultMaxGames: number;
+    defaultTargetWins: number;
+    playerIds: string[];
+    tableCount: number;
+    title: string;
+  }) => void;
   players: PlayerRow[];
   visible: boolean;
 };
 
 export function CreateSessionModal({ isSubmitting, onClose, onSubmit, players, visible }: Props) {
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(defaultSessionTitle);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [tableCountText, setTableCountText] = useState("1");
+  const [selectedFormatLabel, setSelectedFormatLabel] = useState<(typeof FORMAT_OPTIONS)[number]["label"]>("BO1");
+
   const trimmedTitle = title.trim();
-  const hasValidRoster = selectedIds.length >= 3 && selectedIds.length <= 8;
-  const canSubmit = !isSubmitting && trimmedTitle.length > 0 && hasValidRoster;
+  const tableCount = Number.parseInt(tableCountText, 10);
+  const selectedFormat = useMemo(
+    () => FORMAT_OPTIONS.find((option) => option.label === selectedFormatLabel) ?? FORMAT_OPTIONS[0],
+    [selectedFormatLabel]
+  );
+  const hasValidRoster = selectedIds.length >= 3;
+  const hasValidTables = Number.isInteger(tableCount) && tableCount >= 1;
+  const canSubmit = !isSubmitting && trimmedTitle.length > 0 && hasValidRoster && hasValidTables;
 
   useEffect(() => {
     if (!visible) {
-      setTitle("");
+      setTitle(defaultSessionTitle());
       setSelectedIds([]);
+      setTableCountText("1");
+      setSelectedFormatLabel("BO1");
     }
   }, [visible]);
 
   const togglePlayer = (id: string) => {
     setSelectedIds((current) =>
-      current.includes(id) ? current.filter((v) => v !== id) : [...current, id]
+      current.includes(id) ? current.filter((value) => value !== id) : [...current, id]
     );
   };
 
   const hint =
     trimmedTitle.length === 0
       ? "Enter a session title."
-      : !hasValidRoster
-        ? `Select ${selectedIds.length < 3 ? "at least 3" : "at most 8"} players.`
-        : "Ready to create.";
+      : !hasValidTables
+        ? "Enter a valid table count."
+        : !hasValidRoster
+          ? "Select at least 3 players."
+          : `Ready with ${selectedIds.length} players, ${tableCount} table(s), ${formatSeriesFormat(selectedFormat.targetWins, selectedFormat.maxGames)} default.`;
 
   return (
-    <Dialog visible={visible} onClose={onClose} title="New session">
+    <Dialog
+      visible={visible}
+      onClose={onClose}
+      title="New live session"
+      contentStyle={{ maxHeight: "96%" }}
+      footer={
+        <View className="flex-row gap-3">
+          <Button variant="secondary" fullWidth onPress={onClose}>
+            Cancel
+          </Button>
+          <Button
+            disabled={!canSubmit}
+            loading={isSubmitting}
+            fullWidth
+            onPress={() =>
+              canSubmit &&
+              onSubmit({
+                defaultMaxGames: selectedFormat.maxGames,
+                defaultTargetWins: selectedFormat.targetWins,
+                playerIds: selectedIds,
+                tableCount,
+                title: trimmedTitle,
+              })
+            }
+          >
+            Create
+          </Button>
+        </View>
+      }
+    >
       <Input
         label="Session title"
         value={title}
         onChangeText={setTitle}
-        placeholder="Friday Night Ladder"
+        placeholder="YYYY-MM-DD"
       />
 
-      <Text className="text-text-muted text-xs font-semibold uppercase tracking-wide mt-1">
-        Select players ({selectedIds.length}/8)
-      </Text>
+      <Input
+        label="Table count"
+        value={tableCountText}
+        onChangeText={setTableCountText}
+        keyboardType="number-pad"
+        placeholder="1"
+      />
 
-      <ScrollView style={{ maxHeight: 300 }} nestedScrollEnabled>
-        {players.length === 0 ? (
-          <Text className="text-text-secondary text-sm py-3">
-            No active players available. Add players from the Players tab first.
-          </Text>
-        ) : (
-          players.map((player) => {
-            const selected = selectedIds.includes(player.id);
+      <View className="gap-2">
+        <Text className="text-text-muted text-xs font-semibold uppercase tracking-wide">
+          Default format
+        </Text>
+        <View className="flex-row flex-wrap gap-2">
+          {FORMAT_OPTIONS.map((option) => {
+            const selected = option.label === selectedFormatLabel;
             return (
               <Pressable
-                key={player.id}
-                onPress={() => togglePlayer(player.id)}
+                key={option.label}
+                onPress={() => setSelectedFormatLabel(option.label)}
                 className={[
-                  "flex-row items-center gap-3 p-3 rounded-xl mb-2 border",
-                  selected
-                    ? "bg-brand-soft border-brand"
-                    : "bg-surface border-border",
+                  "px-3 py-2 rounded-xl border",
+                  selected ? "bg-brand-soft border-brand" : "bg-surface border-border",
                 ].join(" ")}
               >
-                <Avatar playerId={player.id} name={player.display_name} size="sm" />
-                <View className="flex-1">
-                  <Text className="text-text font-semibold text-sm">
-                    {player.display_name}
-                  </Text>
-                  <Text className="text-text-muted text-xs">Elo {player.rating}</Text>
-                </View>
-                <View
-                  className={[
-                    "w-5 h-5 rounded-full border-2 items-center justify-center",
-                    selected ? "bg-brand border-brand" : "border-border",
-                  ].join(" ")}
-                >
-                  {selected && (
-                    <Text className="text-white text-xs font-bold">✓</Text>
-                  )}
-                </View>
+                <Text className={selected ? "text-brand font-bold text-sm" : "text-text-secondary font-semibold text-sm"}>
+                  {option.label}
+                </Text>
               </Pressable>
             );
-          })
-        )}
-      </ScrollView>
+          })}
+        </View>
+      </View>
+
+      <View className="gap-2">
+        <Text className="text-text-muted text-xs font-semibold uppercase tracking-wide mt-1">
+          Select players ({selectedIds.length})
+        </Text>
+
+        <ScrollView
+          style={{ maxHeight: 280 }}
+          contentContainerStyle={{ paddingBottom: 4 }}
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
+        >
+          {players.length === 0 ? (
+            <Text className="text-text-secondary text-sm py-3">
+              No active players available. Add players from the Players tab first.
+            </Text>
+          ) : (
+            players.map((player) => {
+              const selected = selectedIds.includes(player.id);
+              return (
+                <Pressable
+                  key={player.id}
+                  onPress={() => togglePlayer(player.id)}
+                  className={[
+                    "flex-row items-center gap-3 p-3 rounded-xl mb-2 border",
+                    selected ? "bg-brand-soft border-brand" : "bg-surface border-border",
+                  ].join(" ")}
+                >
+                  <Avatar playerId={player.id} name={player.display_name} size="sm" />
+                  <View className="flex-1">
+                    <Text className="text-text font-semibold text-sm">{player.display_name}</Text>
+                    <Text className="text-text-muted text-xs">Elo {player.rating}</Text>
+                  </View>
+                  <View
+                    className={[
+                      "w-5 h-5 rounded-full border-2 items-center justify-center",
+                      selected ? "bg-brand border-brand" : "border-border",
+                    ].join(" ")}
+                  >
+                    {selected && <Text className="text-white text-xs font-bold">✓</Text>}
+                  </View>
+                </Pressable>
+              );
+            })
+          )}
+        </ScrollView>
+      </View>
 
       <Text className="text-text-muted text-xs">{hint}</Text>
-
-      <View className="flex-row gap-3 mt-1">
-        <Button variant="secondary" fullWidth onPress={onClose}>
-          Cancel
-        </Button>
-        <Button
-          disabled={!canSubmit}
-          loading={isSubmitting}
-          fullWidth
-          onPress={() => canSubmit && onSubmit(trimmedTitle, selectedIds)}
-        >
-          Create
-        </Button>
-      </View>
     </Dialog>
   );
 }
