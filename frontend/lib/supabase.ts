@@ -8,6 +8,8 @@ CALLING SPEC:
 Side effects:
   - Installs the React Native URL polyfill.
   - Configures Supabase auth session persistence for native and web.
+  - On web, uses localStorage when available; falls back to in-memory storage when
+    Safari (e.g. Private Browsing) blocks or throws on localStorage.
 */
 
 import "react-native-url-polyfill/auto";
@@ -23,10 +25,57 @@ function canUseBrowserStorage() {
   return Platform.OS === "web" && typeof window !== "undefined";
 }
 
+/** Safari Private Browsing and strict modes can make localStorage throw or reject writes. */
+function createWebAuthStorage(): SupportedStorage {
+  const memory = new Map<string, string>();
+  return {
+    getItem(key) {
+      try {
+        const fromLs = window.localStorage.getItem(key);
+        if (fromLs !== null) {
+          return fromLs;
+        }
+      } catch {
+        /* use memory */
+      }
+      return memory.get(key) ?? null;
+    },
+    removeItem(key) {
+      memory.delete(key);
+      try {
+        window.localStorage.removeItem(key);
+      } catch {
+        /* ignore */
+      }
+    },
+    setItem(key, value) {
+      try {
+        window.localStorage.setItem(key, value);
+        memory.delete(key);
+      } catch {
+        memory.set(key, value);
+      }
+    },
+  };
+}
+
+let webAuthStorage: SupportedStorage | null = null;
+
+function getWebAuthStorage(): SupportedStorage | null {
+  if (!canUseBrowserStorage()) {
+    return null;
+  }
+  if (!webAuthStorage) {
+    webAuthStorage = createWebAuthStorage();
+  }
+  return webAuthStorage;
+}
+
 const supabaseStorage: SupportedStorage = {
   getItem(key) {
-    if (canUseBrowserStorage()) {
-      return window.localStorage.getItem(key);
+    const web = getWebAuthStorage();
+    if (web) {
+      return web.getItem(key);
     }
     if (Platform.OS === "web") {
       return null;
@@ -34,8 +83,9 @@ const supabaseStorage: SupportedStorage = {
     return AsyncStorage.getItem(key);
   },
   removeItem(key) {
-    if (canUseBrowserStorage()) {
-      window.localStorage.removeItem(key);
+    const web = getWebAuthStorage();
+    if (web) {
+      web.removeItem(key);
       return;
     }
     if (Platform.OS === "web") {
@@ -44,8 +94,9 @@ const supabaseStorage: SupportedStorage = {
     return AsyncStorage.removeItem(key);
   },
   setItem(key, value) {
-    if (canUseBrowserStorage()) {
-      window.localStorage.setItem(key, value);
+    const web = getWebAuthStorage();
+    if (web) {
+      web.setItem(key, value);
       return;
     }
     if (Platform.OS === "web") {

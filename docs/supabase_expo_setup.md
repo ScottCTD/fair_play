@@ -106,20 +106,37 @@ Initialize EAS once inside `frontend/`:
 eas init
 ```
 
-Create production environment variables in EAS:
+Push the same Supabase values you use locally (see §5) to EAS production. From `frontend/`:
 
 ```bash
-eas env:create --name EXPO_PUBLIC_SUPABASE_URL --value https://your-project-ref.supabase.co --environment production --visibility plaintext
-eas env:create --name EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY --value your-publishable-anon-key --environment production --visibility plaintext
+eas env:push production --path .env
 ```
+
+**Check it:** from `frontend/`, list what EAS stored for production:
+
+```bash
+eas env:list production
+```
+
+You should see `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Confirm the URL matches `frontend/.env` character-for-character. To inspect one name:
+
+```bash
+eas env:get production --variable-name EXPO_PUBLIC_SUPABASE_URL
+```
+
+You can also open **expo.dev** → your account → the project → **Environment variables** and confirm the same names exist for **production**.
+
+Re-run `env:push` with `--force` if those keys already exist and you want to overwrite without prompts. The default `--path` is `.env.local`; this repo uses `.env` for local Expo config.
 
 Build and deploy the static web app:
 
 ```bash
 cd frontend
-npx expo export --platform web
+npx expo export --platform web -c
 eas deploy --environment production
 ```
+
+Use **`-c` (`--clear`)** so Metro does not reuse an old bundle where `EXPO_PUBLIC_*` was inlined—for example after **`npm run export:web:test`**, which sets `https://example.supabase.co` and a dummy key. If `rg 'example\\.supabase\\.co' dist` prints a match, your `.env` files can still be correct; clear the cache and export again.
 
 Important: Expo documents that `EXPO_PUBLIC_` variables are inlined when you export/build. If you change them later, rebuild and redeploy.
 
