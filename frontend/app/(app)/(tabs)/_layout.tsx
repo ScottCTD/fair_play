@@ -5,24 +5,32 @@ CALLING SPEC:
 
 import { Feather } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
+import { useColorScheme } from "react-native";
 
-import Colors from "@/constants/colors";
 import { useResponsiveLayout } from "@/features/shared/responsive";
-
-const C = Colors.light;
 
 export default function TabLayout() {
   const { isDesktop } = useResponsiveLayout();
+  const scheme = useColorScheme();
+  const dark = scheme === "dark";
+
+  const colors = {
+    background: dark ? "#0f172a" : "#f8fafc",
+    surface: dark ? "#1e293b" : "#ffffff",
+    brand: dark ? "#818cf8" : "#6366f1",
+    muted: dark ? "#64748b" : "#94a3b8",
+    border: dark ? "#334155" : "#e2e8f0",
+  };
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
         sceneStyle: {
-          backgroundColor: C.background,
+          backgroundColor: colors.background,
         },
-        tabBarActiveTintColor: C.tint,
-        tabBarInactiveTintColor: C.textMuted,
+        tabBarActiveTintColor: colors.brand,
+        tabBarInactiveTintColor: colors.muted,
         tabBarLabelStyle: {
           fontFamily: "Inter_600SemiBold",
           fontSize: 13,
@@ -41,8 +49,8 @@ export default function TabLayout() {
           : undefined,
         tabBarStyle: isDesktop
           ? {
-              backgroundColor: C.backgroundCard,
-              borderRightColor: C.border,
+              backgroundColor: colors.surface,
+              borderRightColor: colors.border,
               borderRightWidth: 1,
               borderTopWidth: 0,
               paddingTop: 20,
@@ -50,8 +58,8 @@ export default function TabLayout() {
               width: 232,
             }
           : {
-              backgroundColor: C.backgroundCard,
-              borderTopColor: C.border,
+              backgroundColor: colors.surface,
+              borderTopColor: colors.border,
               alignSelf: "center",
               maxWidth: 560,
               width: "100%",

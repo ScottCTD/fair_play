@@ -7,6 +7,8 @@ Responsibilities:
   - Provide React Query, auth state, and protected route groups.
 */
 
+import "../global.css";
+
 import {
   Inter_400Regular,
   Inter_500Medium,

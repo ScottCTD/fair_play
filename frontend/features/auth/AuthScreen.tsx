@@ -10,28 +10,19 @@ UI behavior:
 */
 
 import React, { useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { KeyboardAvoidingView, Platform } from "react-native";
 
-import Colors from "@/constants/colors";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
+import { StatCard } from "@/components/ui/StatCard";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { showAlert } from "@/features/shared/feedback";
-import { ResponsiveView, useResponsiveLayout } from "@/features/shared/responsive";
-
-const C = Colors.light;
+import { View, Text, Pressable } from "@/tw";
 
 type Mode = "sign-in" | "sign-up";
 
 export function AuthScreen() {
   const { signIn, signUp } = useAuth();
-  const { isDesktop } = useResponsiveLayout();
   const [mode, setMode] = useState<Mode>("sign-in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -42,7 +33,6 @@ export function AuthScreen() {
       showAlert("Missing fields", "Enter both email and password.");
       return;
     }
-
     setIsSubmitting(true);
     try {
       if (mode === "sign-in") {
@@ -63,227 +53,73 @@ export function AuthScreen() {
   };
 
   return (
-    <View style={styles.screen}>
-      <ResponsiveView
-        contentStyle={[styles.pageContent, isDesktop && styles.pageContentDesktop]}
-        maxWidth={isDesktop ? 1120 : 520}
-      >
-        <View style={[styles.layout, isDesktop && styles.layoutDesktop]}>
-          <View style={styles.hero}>
-            <Text style={styles.kicker}>Fair Play</Text>
-            <Text style={styles.title}>Club ladder, weekly sessions, one shared record.</Text>
-            <Text style={styles.subtitle}>
-              Sign in first. Player claims and match permissions are reviewed by an admin after login.
-            </Text>
-
-            <View style={styles.featureGrid}>
-              <View style={styles.featureCard}>
-                <Text style={styles.featureValue}>Global</Text>
-                <Text style={styles.featureLabel}>rankings and history</Text>
-              </View>
-              <View style={styles.featureCard}>
-                <Text style={styles.featureValue}>1</Text>
-                <Text style={styles.featureLabel}>claimed player per user</Text>
-              </View>
-              <View style={styles.featureCard}>
-                <Text style={styles.featureValue}>Admin</Text>
-                <Text style={styles.featureLabel}>reviews requests</Text>
-              </View>
-            </View>
-          </View>
-
-          <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
-            style={styles.cardWrap}
-          >
-            <View style={styles.card}>
-              <View style={styles.modeRow}>
-                {(["sign-in", "sign-up"] as Mode[]).map((value) => (
-                  <Pressable
-                    key={value}
-                    onPress={() => setMode(value)}
-                    style={[styles.modeChip, mode === value && styles.modeChipActive]}
-                  >
-                    <Text style={[styles.modeChipText, mode === value && styles.modeChipTextActive]}>
-                      {value === "sign-in" ? "Sign In" : "Create Account"}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-
-              <Text style={styles.label}>Email</Text>
-              <TextInput
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="email-address"
-                onChangeText={setEmail}
-                placeholder="you@club.com"
-                placeholderTextColor={C.textMuted}
-                style={styles.input}
-                value={email}
-              />
-
-              <Text style={styles.label}>Password</Text>
-              <TextInput
-                autoCapitalize="none"
-                onChangeText={setPassword}
-                placeholder="At least 6 characters"
-                placeholderTextColor={C.textMuted}
-                secureTextEntry
-                style={styles.input}
-                value={password}
-              />
-
-              <Pressable disabled={isSubmitting} onPress={handleSubmit} style={styles.submitButton}>
-                <Text style={styles.submitButtonText}>
-                  {isSubmitting
-                    ? "Working..."
-                    : mode === "sign-in"
-                      ? "Sign In"
-                      : "Create Account"}
-                </Text>
-              </Pressable>
-            </View>
-          </KeyboardAvoidingView>
+    <View className="flex-1 bg-background font-sans items-center justify-center p-5">
+      <View className="w-full max-w-xl gap-6">
+        <View className="gap-2">
+          <Text className="text-brand font-bold text-sm uppercase tracking-widest">Fair Play</Text>
+          <Text className="text-text font-bold text-3xl leading-tight">
+            Club ladder, weekly sessions, one shared record.
+          </Text>
+          <Text className="text-text-secondary text-sm leading-relaxed">
+            Sign in first. Player claims and match permissions are reviewed by an admin after login.
+          </Text>
         </View>
-      </ResponsiveView>
+
+        <View className="flex-row gap-3">
+          <StatCard value="Global" label="Rankings & history" />
+          <StatCard value="1" label="Claimed player per user" />
+          <StatCard value="Admin" label="Reviews requests" />
+        </View>
+
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          <View className="bg-surface border border-border rounded-3xl p-5 gap-4">
+            <View className="flex-row gap-2.5">
+              {(["sign-in", "sign-up"] as Mode[]).map((value) => (
+                <Pressable
+                  key={value}
+                  onPress={() => setMode(value)}
+                  className={[
+                    "px-4 py-2 rounded-full border",
+                    mode === value ? "bg-brand border-brand" : "bg-background border-border",
+                  ].join(" ")}
+                >
+                  <Text
+                    className={[
+                      "font-semibold text-sm",
+                      mode === value ? "text-white" : "text-text-secondary",
+                    ].join(" ")}
+                  >
+                    {value === "sign-in" ? "Sign In" : "Create Account"}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <Input
+              label="Email"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              onChangeText={setEmail}
+              placeholder="you@club.com"
+              value={email}
+            />
+
+            <Input
+              label="Password"
+              autoCapitalize="none"
+              onChangeText={setPassword}
+              placeholder="At least 6 characters"
+              secureTextEntry
+              value={password}
+            />
+
+            <Button disabled={isSubmitting} loading={isSubmitting} fullWidth onPress={handleSubmit}>
+              {mode === "sign-in" ? "Sign In" : "Create Account"}
+            </Button>
+          </View>
+        </KeyboardAvoidingView>
+      </View>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: C.background,
-  },
-  pageContent: {
-    justifyContent: "center",
-    paddingVertical: 24,
-  },
-  pageContentDesktop: {
-    paddingVertical: 40,
-  },
-  layout: {
-    gap: 24,
-  },
-  layoutDesktop: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 32,
-  },
-  hero: {
-    gap: 10,
-    flex: 1,
-  },
-  kicker: {
-    color: C.tint,
-    fontFamily: "Inter_700Bold",
-    fontSize: 14,
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-  },
-  title: {
-    color: C.text,
-    fontFamily: "Inter_700Bold",
-    fontSize: 32,
-    lineHeight: 38,
-  },
-  subtitle: {
-    color: C.textSecondary,
-    fontFamily: "Inter_400Regular",
-    fontSize: 15,
-    lineHeight: 22,
-  },
-  featureGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-    marginTop: 8,
-  },
-  featureCard: {
-    backgroundColor: C.backgroundCard,
-    borderColor: C.border,
-    borderRadius: 18,
-    borderWidth: 1,
-    flexGrow: 1,
-    flexBasis: 140,
-    gap: 4,
-    padding: 14,
-  },
-  featureValue: {
-    color: C.text,
-    fontFamily: "Inter_700Bold",
-    fontSize: 18,
-  },
-  featureLabel: {
-    color: C.textMuted,
-    fontFamily: "Inter_500Medium",
-    fontSize: 12,
-  },
-  cardWrap: {
-    flex: 1,
-  },
-  card: {
-    backgroundColor: C.backgroundCard,
-    borderColor: C.border,
-    borderRadius: 24,
-    borderWidth: 1,
-    gap: 14,
-    padding: 20,
-  },
-  modeRow: {
-    flexDirection: "row",
-    gap: 10,
-    marginBottom: 4,
-  },
-  modeChip: {
-    backgroundColor: C.background,
-    borderColor: C.border,
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  modeChipActive: {
-    backgroundColor: C.tint,
-    borderColor: C.tint,
-  },
-  modeChipText: {
-    color: C.textSecondary,
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 13,
-  },
-  modeChipTextActive: {
-    color: "#FFFFFF",
-  },
-  label: {
-    color: C.textSecondary,
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 12,
-    letterSpacing: 0.5,
-    textTransform: "uppercase",
-  },
-  input: {
-    backgroundColor: C.background,
-    borderColor: C.border,
-    borderRadius: 16,
-    borderWidth: 1,
-    color: C.text,
-    fontFamily: "Inter_500Medium",
-    fontSize: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  submitButton: {
-    alignItems: "center",
-    backgroundColor: C.tint,
-    borderRadius: 16,
-    paddingVertical: 15,
-    marginTop: 8,
-  },
-  submitButtonText: {
-    color: "#FFFFFF",
-    fontFamily: "Inter_700Bold",
-    fontSize: 15,
-  },
-});

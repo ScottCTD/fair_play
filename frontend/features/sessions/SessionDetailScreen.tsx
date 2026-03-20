@@ -12,24 +12,19 @@ UI behavior:
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import React, { useMemo } from "react";
-import { Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Alert, Platform } from "react-native";
 
-import Colors from "@/constants/colors";
+import { Button } from "@/components/ui/Button";
+import { PageHeader, PageLayout, PageScroll } from "@/components/ui/PageLayout";
+import { SkeletonCard } from "@/components/ui/Skeleton";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { showAlert } from "@/features/shared/feedback";
-import { formatMatchResultStatus, formatRatingDelta } from "@/features/shared/format";
-import {
-  PAGE_MAX_WIDTH,
-  ResponsiveInset,
-  ResponsiveScrollView,
-  useResponsiveLayout,
-} from "@/features/shared/responsive";
+import { useResponsiveLayout } from "@/features/shared/responsive";
 import { clearCacheByPrefix } from "@/lib/cache";
+import { MatchCard } from "@/features/sessions/MatchCard";
 import { completeSession, getSessionDetail, recordMatchResult } from "@/features/sessions/session-service";
+import { View, Text, Pressable } from "@/tw";
 import type { MatchOutcome, SessionMatchRow, SessionSummaryRow } from "@/features/shared/types";
-
-const C = Colors.light;
 
 function formatSessionProgress(session: SessionSummaryRow) {
   const per = session.matches_per_round;
@@ -41,18 +36,14 @@ function formatSessionProgress(session: SessionSummaryRow) {
 }
 
 function sortMatchesPlayOrder(a: SessionMatchRow, b: SessionMatchRow) {
-  if (b.round_number !== a.round_number) {
-    return b.round_number - a.round_number;
-  }
+  if (b.round_number !== a.round_number) return b.round_number - a.round_number;
   return a.sequence_number - b.sequence_number;
 }
 
 function confirmArchiveSession(onConfirm: () => void) {
   const message = "The session moves to History. You will not be able to record new results here.";
   if (Platform.OS === "web" && typeof window !== "undefined") {
-    if (window.confirm(`End this session?\n\n${message}`)) {
-      onConfirm();
-    }
+    if (window.confirm(`End this session?\n\n${message}`)) onConfirm();
     return;
   }
   Alert.alert("End this session?", message, [
@@ -61,77 +52,7 @@ function confirmArchiveSession(onConfirm: () => void) {
   ]);
 }
 
-function MatchCard({
-  allowsResults,
-  isMutationPending,
-  match,
-  onRecord,
-}: {
-  allowsResults: boolean;
-  isMutationPending: boolean;
-  match: SessionMatchRow;
-  onRecord: (outcome: MatchOutcome, winnerPlayerId?: string) => void;
-}) {
-  const player1Delta =
-    match.player1_rating_before !== null && match.player1_rating_after !== null
-      ? match.player1_rating_after - match.player1_rating_before
-      : null;
-  const player2Delta =
-    match.player2_rating_before !== null && match.player2_rating_after !== null
-      ? match.player2_rating_after - match.player2_rating_before
-      : null;
-
-  return (
-    <View style={[styles.matchCard, !match.outcome && styles.matchCardPending]}>
-      <View style={styles.matchHeader}>
-        <Text style={styles.matchNumber}>
-          Round {match.round_number} · Match {match.sequence_number}
-        </Text>
-        <Text style={styles.matchStatus}>
-          {match.outcome ? formatMatchResultStatus(match) : "Pending"}
-        </Text>
-      </View>
-
-      <View style={styles.playerLine}>
-        <Text style={styles.playerName}>{match.player1_name}</Text>
-        <Text style={styles.playerDelta}>{formatRatingDelta(player1Delta)}</Text>
-      </View>
-      <View style={styles.playerLine}>
-        <Text style={styles.playerName}>{match.player2_name}</Text>
-        <Text style={styles.playerDelta}>{formatRatingDelta(player2Delta)}</Text>
-      </View>
-
-      {!match.outcome && allowsResults && (
-        <View style={styles.actionRow}>
-          <Pressable
-            disabled={isMutationPending}
-            onPress={() => onRecord("player1_win", match.player1_id)}
-            style={styles.resultButton}
-          >
-            <Text style={styles.resultButtonText}>{match.player1_name} won</Text>
-          </Pressable>
-          <Pressable
-            disabled={isMutationPending}
-            onPress={() => onRecord("player2_win", match.player2_id)}
-            style={styles.resultButton}
-          >
-            <Text style={styles.resultButtonText}>{match.player2_name} won</Text>
-          </Pressable>
-          <Pressable
-            disabled={isMutationPending}
-            onPress={() => onRecord("void")}
-            style={styles.voidButton}
-          >
-            <Text style={styles.voidButtonText}>Void</Text>
-          </Pressable>
-        </View>
-      )}
-    </View>
-  );
-}
-
 export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
-  const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const router = useRouter();
   const { canManageClub } = useAuth();
@@ -149,8 +70,7 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
       await queryClient.invalidateQueries();
     },
     onError: (error) => {
-      const message = error instanceof Error ? error.message : "Could not record result.";
-      showAlert("Write failed", message);
+      showAlert("Write failed", error instanceof Error ? error.message : "Could not record result.");
     },
   });
 
@@ -161,8 +81,7 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
       await queryClient.invalidateQueries();
     },
     onError: (error) => {
-      const message = error instanceof Error ? error.message : "Could not end session.";
-      showAlert("Write failed", message);
+      showAlert("Write failed", error instanceof Error ? error.message : "Could not end session.");
     },
   });
 
@@ -186,371 +105,107 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
 
   const renderMatchCard = (match: SessionMatchRow) => (
     <MatchCard
+      key={match.id}
       allowsResults={allowsResults}
       isMutationPending={recordMutation.isPending || completeMutation.isPending}
-      key={match.id}
       match={match}
       onRecord={(outcome, winnerPlayerId) =>
-        recordMutation.mutate({
-          matchId: match.id,
-          outcome,
-          winnerPlayerId,
-        })
+        recordMutation.mutate({ matchId: match.id, outcome, winnerPlayerId })
       }
     />
   );
 
+  const backButton = (
+    <Pressable
+      onPress={() => router.back()}
+      className="self-start bg-surface border border-border rounded-xl px-3 py-2 mb-2"
+    >
+      <Text className="text-text-secondary font-semibold text-sm">← Back</Text>
+    </Pressable>
+  );
+
   return (
-    <View style={[styles.screen, { paddingTop: Math.max(insets.top, 16) }]}>
-      <ResponsiveInset maxWidth={PAGE_MAX_WIDTH}>
-        <View style={styles.detailHeader}>
-          <Pressable onPress={() => router.back()} style={styles.backButton}>
-            <Text style={styles.backButtonText}>Back</Text>
-          </Pressable>
-        </View>
-      </ResponsiveInset>
+    <PageLayout>
+      <PageHeader
+        title={detail?.session.title ?? "Session"}
+        subtitle={detail ? formatSessionProgress(detail.session) : undefined}
+        backButton={backButton}
+        action={
+          canManageClub && detail?.session.status === "active" ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={completeMutation.isPending}
+              onPress={() => confirmArchiveSession(() => completeMutation.mutate())}
+            >
+              End session
+            </Button>
+          ) : undefined
+        }
+      />
 
-      <ResponsiveScrollView
-        contentContainerStyle={{ paddingBottom: insets.bottom + 56 }}
-        contentStyle={[styles.content, isDesktop && styles.contentDesktop]}
-        showsVerticalScrollIndicator={false}
-      >
+      <PageScroll>
         {sessionQuery.isLoading ? (
-          <Text style={styles.stateText}>Loading session...</Text>
-        ) : sessionQuery.isError || !sessionQuery.data ? (
-          <Text style={styles.stateText}>Could not load this session.</Text>
-        ) : isDesktop ? (
-          <View style={styles.desktopGrid}>
-            <View style={styles.mainColumn}>
-              <View style={styles.heroCard}>
-                <Text style={styles.sessionTitle}>{sessionQuery.data.session.title}</Text>
-                <Text style={styles.sessionMeta}>{formatSessionProgress(sessionQuery.data.session)}</Text>
-                {canManageClub && sessionQuery.data.session.status === "active" && (
-                  <Pressable
-                    disabled={completeMutation.isPending}
-                    onPress={() => confirmArchiveSession(() => completeMutation.mutate())}
-                    style={styles.endSessionButton}
-                  >
-                    <Text style={styles.endSessionButtonText}>End session</Text>
-                  </Pressable>
-                )}
-              </View>
-
-              <View style={styles.summaryCard}>
-                <Text style={styles.summaryKicker}>Roster</Text>
-                <View style={styles.rosterWrap}>
-                  {sessionQuery.data.players.map((player) => (
-                    <View key={player.player_id} style={styles.rosterPill}>
-                      <Text style={styles.rosterPillName}>{player.display_name}</Text>
-                      <Text style={styles.rosterPillMeta}>Elo {player.rating}</Text>
+          <><SkeletonCard lines={3} /><SkeletonCard /><SkeletonCard /></>
+        ) : sessionQuery.isError || !detail ? (
+          <Text className="text-text-secondary text-sm py-5">Could not load this session.</Text>
+        ) : (
+          <View style={isDesktop ? { flexDirection: "row", gap: 16 } : { gap: 12 }}>
+            {/* Left / mobile-top: info + roster */}
+            <View style={isDesktop ? { flex: 0.9, gap: 12 } : { gap: 12 }}>
+              <View className="bg-surface border border-border rounded-2xl p-4 gap-3">
+                <Text className="text-text-muted text-xs font-semibold uppercase tracking-widest">
+                  Roster
+                </Text>
+                <View className="flex-row flex-wrap gap-2">
+                  {detail.players.map((player) => (
+                    <View
+                      key={player.player_id}
+                      className="bg-surface-raised border border-border rounded-xl px-3 py-2 gap-0.5"
+                      style={{ minWidth: "46%" }}
+                    >
+                      <Text className="text-text font-bold text-sm">{player.display_name}</Text>
+                      <Text className="text-text-muted text-xs">Elo {player.rating}</Text>
                     </View>
                   ))}
                 </View>
               </View>
-            </View>
 
-            <View style={styles.matchesColumn}>
-              <View style={styles.summaryCard}>
-                <Text style={styles.summaryKicker}>Matches</Text>
-                {!canManageClub && (
-                  <Text style={styles.summaryBody}>
-                    You can view match outcomes, but only approved members can enter results.
-                  </Text>
-                )}
-                {sessionQuery.data.session.status !== "active" && (
-                  <Text style={styles.summaryBody}>This session is archived — results cannot be changed here.</Text>
-                )}
-                <Text style={styles.queueSectionTitle}>Pending</Text>
-                <View style={styles.matchesList}>
-                  {pendingMatches.length === 0 ? (
-                    <Text style={styles.queueEmptyText}>No pending matches.</Text>
-                  ) : (
-                    pendingMatches.map(renderMatchCard)
-                  )}
-                </View>
-                <Text style={styles.queueSectionTitle}>Finished</Text>
-                <View style={styles.matchesList}>
-                  {finishedMatches.length === 0 ? (
-                    <Text style={styles.queueEmptyText}>No finished matches yet.</Text>
-                  ) : (
-                    finishedMatches.map(renderMatchCard)
-                  )}
-                </View>
-              </View>
-            </View>
-          </View>
-        ) : (
-          <>
-            <View style={styles.heroCard}>
-              <Text style={styles.sessionTitle}>{sessionQuery.data.session.title}</Text>
-              <Text style={styles.sessionMeta}>{formatSessionProgress(sessionQuery.data.session)}</Text>
-              {canManageClub && sessionQuery.data.session.status === "active" && (
-                <Pressable
-                  disabled={completeMutation.isPending}
-                  onPress={() => confirmArchiveSession(() => completeMutation.mutate())}
-                  style={styles.endSessionButton}
-                >
-                  <Text style={styles.endSessionButtonText}>End session</Text>
-                </Pressable>
+              {!canManageClub && (
+                <Text className="text-text-secondary text-sm leading-relaxed">
+                  You can view match outcomes, but only approved members can enter results.
+                </Text>
+              )}
+              {detail.session.status !== "active" && (
+                <Text className="text-text-secondary text-sm leading-relaxed">
+                  This session is archived — results cannot be changed here.
+                </Text>
               )}
             </View>
 
-            <Text style={styles.sectionTitle}>Roster</Text>
-            <View style={styles.rosterWrap}>
-              {sessionQuery.data.players.map((player) => (
-                <View key={player.player_id} style={styles.rosterPill}>
-                  <Text style={styles.rosterPillName}>{player.display_name}</Text>
-                  <Text style={styles.rosterPillMeta}>Elo {player.rating}</Text>
-                </View>
-              ))}
-            </View>
+            {/* Right / mobile-bottom: matches */}
+            <View style={isDesktop ? { flex: 1.1, gap: 12 } : { gap: 12 }}>
+              <Text className="text-text-muted text-xs font-semibold uppercase tracking-widest mt-1">
+                Pending · {pendingMatches.length}
+              </Text>
+              {pendingMatches.length === 0 ? (
+                <Text className="text-text-muted text-sm py-1">No pending matches.</Text>
+              ) : (
+                pendingMatches.map(renderMatchCard)
+              )}
 
-            {sessionQuery.data.session.status !== "active" && (
-              <Text style={styles.archivedHint}>This session is archived — results cannot be changed here.</Text>
-            )}
-            <Text style={styles.sectionTitle}>Pending</Text>
-            {pendingMatches.length === 0 ? (
-              <Text style={styles.queueEmptyText}>No pending matches.</Text>
-            ) : (
-              pendingMatches.map(renderMatchCard)
-            )}
-            <Text style={styles.sectionTitle}>Finished</Text>
-            {finishedMatches.length === 0 ? (
-              <Text style={styles.queueEmptyText}>No finished matches yet.</Text>
-            ) : (
-              finishedMatches.map(renderMatchCard)
-            )}
-          </>
+              <Text className="text-text-muted text-xs font-semibold uppercase tracking-widest mt-2">
+                Finished · {finishedMatches.length}
+              </Text>
+              {finishedMatches.length === 0 ? (
+                <Text className="text-text-muted text-sm py-1">No finished matches yet.</Text>
+              ) : (
+                finishedMatches.map(renderMatchCard)
+              )}
+            </View>
+          </View>
         )}
-      </ResponsiveScrollView>
-    </View>
+      </PageScroll>
+    </PageLayout>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: C.background,
-  },
-  detailHeader: {
-    paddingHorizontal: 20,
-    paddingVertical: 8,
-  },
-  backButton: {
-    alignSelf: "flex-start",
-    backgroundColor: C.backgroundCard,
-    borderColor: C.border,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  backButtonText: {
-    color: C.textSecondary,
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 13,
-  },
-  content: {
-    gap: 12,
-  },
-  contentDesktop: {
-    flexDirection: "row",
-    gap: 16,
-  },
-  desktopGrid: {
-    flexDirection: "row",
-    gap: 16,
-  },
-  mainColumn: {
-    flex: 0.9,
-    gap: 12,
-    minWidth: 0,
-  },
-  matchesColumn: {
-    flex: 1.1,
-    minWidth: 0,
-  },
-  stateText: {
-    color: C.textSecondary,
-    fontFamily: "Inter_500Medium",
-    fontSize: 14,
-    paddingVertical: 20,
-  },
-  heroCard: {
-    backgroundColor: C.backgroundCard,
-    borderColor: C.border,
-    borderRadius: 20,
-    borderWidth: 1,
-    gap: 6,
-    padding: 18,
-  },
-  summaryCard: {
-    backgroundColor: C.backgroundCard,
-    borderColor: C.border,
-    borderRadius: 20,
-    borderWidth: 1,
-    gap: 14,
-    padding: 18,
-  },
-  summaryKicker: {
-    color: C.textMuted,
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 11,
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
-  },
-  summaryBody: {
-    color: C.textSecondary,
-    fontFamily: "Inter_400Regular",
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  sessionTitle: {
-    color: C.text,
-    fontFamily: "Inter_700Bold",
-    fontSize: 24,
-  },
-  sessionMeta: {
-    color: C.textSecondary,
-    fontFamily: "Inter_400Regular",
-    fontSize: 13,
-  },
-  endSessionButton: {
-    alignSelf: "flex-start",
-    backgroundColor: C.background,
-    borderColor: C.border,
-    borderRadius: 12,
-    borderWidth: 1,
-    marginTop: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  endSessionButtonText: {
-    color: C.textSecondary,
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 13,
-  },
-  queueSectionTitle: {
-    color: C.textMuted,
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 12,
-    letterSpacing: 0.6,
-    marginTop: 8,
-    textTransform: "uppercase",
-  },
-  queueEmptyText: {
-    color: C.textMuted,
-    fontFamily: "Inter_400Regular",
-    fontSize: 14,
-    paddingVertical: 6,
-  },
-  archivedHint: {
-    color: C.textSecondary,
-    fontFamily: "Inter_400Regular",
-    fontSize: 14,
-    lineHeight: 20,
-    marginBottom: 4,
-  },
-  sectionTitle: {
-    color: C.text,
-    fontFamily: "Inter_700Bold",
-    fontSize: 18,
-    marginTop: 4,
-  },
-  rosterWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-  },
-  rosterPill: {
-    backgroundColor: C.background,
-    borderColor: C.border,
-    borderRadius: 16,
-    borderWidth: 1,
-    minWidth: "46%",
-    padding: 14,
-  },
-  rosterPillName: {
-    color: C.text,
-    fontFamily: "Inter_700Bold",
-    fontSize: 14,
-  },
-  rosterPillMeta: {
-    color: C.textMuted,
-    fontFamily: "Inter_500Medium",
-    fontSize: 12,
-    marginTop: 4,
-  },
-  matchesList: {
-    gap: 12,
-  },
-  matchCard: {
-    backgroundColor: C.backgroundCard,
-    borderColor: C.border,
-    borderRadius: 18,
-    borderWidth: 1,
-    gap: 10,
-    padding: 16,
-  },
-  matchCardPending: {
-    borderColor: C.tint + "55",
-  },
-  matchHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  matchNumber: {
-    color: C.text,
-    fontFamily: "Inter_700Bold",
-    fontSize: 14,
-  },
-  matchStatus: {
-    color: C.textMuted,
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 12,
-    textTransform: "uppercase",
-  },
-  playerLine: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  playerName: {
-    color: C.text,
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 15,
-  },
-  playerDelta: {
-    color: C.tint,
-    fontFamily: "Inter_700Bold",
-    fontSize: 15,
-  },
-  actionRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  resultButton: {
-    backgroundColor: C.tint,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  resultButtonText: {
-    color: "#FFFFFF",
-    fontFamily: "Inter_700Bold",
-    fontSize: 12,
-  },
-  voidButton: {
-    backgroundColor: C.background,
-    borderColor: C.border,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  voidButtonText: {
-    color: C.textSecondary,
-    fontFamily: "Inter_700Bold",
-    fontSize: 12,
-  },
-});

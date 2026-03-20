@@ -5,32 +5,27 @@ CALLING SPEC:
   <AdminRequestsScreen />
 
 UI behavior:
-  - Shows pending player claim requests to admins.
+  - Lists pending player claim requests for admin review.
   - Supports approve and reject actions.
 */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import React, { useMemo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import Colors from "@/constants/colors";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { PageHeader, PageLayout, PageScroll } from "@/components/ui/PageLayout";
+import { SkeletonCard } from "@/components/ui/Skeleton";
+import { StatCard } from "@/components/ui/StatCard";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { approveClaimRequest, listPendingClaimRequests, rejectClaimRequest } from "@/features/players/player-service";
 import { showAlert } from "@/features/shared/feedback";
-import {
-  PAGE_MAX_WIDTH,
-  ResponsiveInset,
-  ResponsiveScrollView,
-  useResponsiveLayout,
-} from "@/features/shared/responsive";
+import { useResponsiveLayout } from "@/features/shared/responsive";
 import { clearCacheByPrefix } from "@/lib/cache";
-
-const C = Colors.light;
+import { View, Text, Pressable } from "@/tw";
 
 export function AdminRequestsScreen() {
-  const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const router = useRouter();
   const { isAdmin } = useAuth();
@@ -42,12 +37,7 @@ export function AdminRequestsScreen() {
   });
 
   const requests = requestsQuery.data ?? [];
-  const stats = useMemo(
-    () => ({
-      pending: requests.length,
-    }),
-    [requests.length]
-  );
+  const pendingCount = useMemo(() => requests.length, [requests.length]);
 
   const approveMutation = useMutation({
     mutationFn: approveClaimRequest,
@@ -56,8 +46,10 @@ export function AdminRequestsScreen() {
       await queryClient.invalidateQueries();
     },
     onError: (error) => {
-      const message = error instanceof Error ? error.message : "Approve failed.";
-      showAlert("Could not approve request", message);
+      showAlert(
+        "Could not approve request",
+        error instanceof Error ? error.message : "Approve failed."
+      );
     },
   });
 
@@ -68,267 +60,109 @@ export function AdminRequestsScreen() {
       await queryClient.invalidateQueries();
     },
     onError: (error) => {
-      const message = error instanceof Error ? error.message : "Reject failed.";
-      showAlert("Could not reject request", message);
+      showAlert(
+        "Could not reject request",
+        error instanceof Error ? error.message : "Reject failed."
+      );
     },
   });
 
+  const isMutating = approveMutation.isPending || rejectMutation.isPending;
+
+  const backButton = (
+    <Pressable
+      onPress={() => router.back()}
+      className="self-start bg-surface border border-border rounded-xl px-3 py-2 mb-2"
+    >
+      <Text className="text-text-secondary font-semibold text-sm">← Back</Text>
+    </Pressable>
+  );
+
+  const renderRequest = (request: (typeof requests)[number]) => (
+    <View key={request.id} className="bg-surface border border-border rounded-2xl p-4 gap-3">
+      <View className="gap-1">
+        <Text className="text-text font-bold text-base">{request.requester_email}</Text>
+        <Text className="text-text-secondary text-sm leading-relaxed">
+          {request.existing_player_name
+            ? `Wants to claim ${request.existing_player_name}`
+            : `Proposed new player: ${request.proposed_player_name}`}
+        </Text>
+      </View>
+      <View className="flex-row gap-2">
+        <Button
+          variant="primary"
+          size="sm"
+          fullWidth
+          disabled={isMutating}
+          onPress={() => approveMutation.mutate(request.id)}
+        >
+          Approve
+        </Button>
+        <Button
+          variant="destructive"
+          size="sm"
+          fullWidth
+          disabled={isMutating}
+          onPress={() => rejectMutation.mutate(request.id)}
+        >
+          Reject
+        </Button>
+      </View>
+    </View>
+  );
+
   return (
-    <View style={[styles.screen, { paddingTop: Math.max(insets.top, 16) }]}>
-      <ResponsiveInset maxWidth={PAGE_MAX_WIDTH}>
-        <View style={styles.header}>
-          <Pressable onPress={() => router.back()} style={styles.backButton}>
-            <Text style={styles.backButtonText}>Back</Text>
-          </Pressable>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.headerTitle}>Claim requests</Text>
-            <Text style={styles.headerSubtitle}>Approve player ownership and member access.</Text>
-          </View>
-        </View>
-      </ResponsiveInset>
+    <PageLayout>
+      <PageHeader
+        title="Claim requests"
+        subtitle="Approve player ownership and member access."
+        backButton={backButton}
+      />
 
-      <ResponsiveScrollView
-        contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}
-        contentStyle={[styles.content, isDesktop && styles.contentDesktop]}
-        showsVerticalScrollIndicator={false}
-      >
-        {isDesktop ? (
-          <View style={styles.desktopGrid}>
-            <View style={styles.queueColumn}>
-              {!isAdmin ? (
-                <Text style={styles.stateText}>Admin access is required for this screen.</Text>
-              ) : requestsQuery.isLoading ? (
-                <Text style={styles.stateText}>Loading requests...</Text>
-              ) : requests.length ? (
-                <View style={styles.requestList}>
-                  {requests.map((request) => (
-                    <View key={request.id} style={styles.requestCard}>
-                      <Text style={styles.requestTitle}>{request.requester_email}</Text>
-                      <Text style={styles.requestBody}>
-                        {request.existing_player_name
-                          ? `Wants to claim ${request.existing_player_name}`
-                          : `Proposed new player: ${request.proposed_player_name}`}
-                      </Text>
-
-                      <View style={styles.actionRow}>
-                        <Pressable
-                          disabled={approveMutation.isPending || rejectMutation.isPending}
-                          onPress={() => approveMutation.mutate(request.id)}
-                          style={styles.approveButton}
-                        >
-                          <Text style={styles.approveButtonText}>Approve</Text>
-                        </Pressable>
-                        <Pressable
-                          disabled={approveMutation.isPending || rejectMutation.isPending}
-                          onPress={() => rejectMutation.mutate(request.id)}
-                          style={styles.rejectButton}
-                        >
-                          <Text style={styles.rejectButtonText}>Reject</Text>
-                        </Pressable>
-                      </View>
-                    </View>
-                  ))}
-                </View>
+      <PageScroll>
+        {!isAdmin ? (
+          <EmptyState message="Admin access is required for this screen." />
+        ) : (
+          <View style={isDesktop ? { flexDirection: "row", gap: 16 } : { gap: 12 }}>
+            {/* Queue */}
+            <View style={isDesktop ? { flex: 1.25, gap: 12 } : { gap: 12 }}>
+              {requestsQuery.isLoading ? (
+                <><SkeletonCard /><SkeletonCard /></>
+              ) : requests.length === 0 ? (
+                <EmptyState message="No pending requests. The queue is clear." />
               ) : (
-                <Text style={styles.stateText}>No pending requests.</Text>
+                requests.map(renderRequest)
               )}
             </View>
 
-            <View style={styles.sidebar}>
-              <View style={styles.summaryCard}>
-                <Text style={styles.summaryKicker}>Review queue</Text>
-                <Text style={styles.summaryTitle}>{stats.pending} pending requests</Text>
-                <Text style={styles.summaryBody}>
-                  Each approval links a user to a player profile and unlocks session creation plus match
-                  entry for that account.
-                </Text>
-              </View>
+            {/* Desktop sidebar */}
+            {isDesktop && (
+              <View style={{ width: 288, gap: 12 }}>
+                <View className="bg-surface border border-border rounded-2xl p-4 gap-3">
+                  <Text className="text-text-muted text-xs font-semibold uppercase tracking-widest">
+                    Review queue
+                  </Text>
+                  <StatCard value={pendingCount} label="Pending requests" />
+                  <Text className="text-text-secondary text-sm leading-relaxed">
+                    Each approval links a user to a player profile and unlocks session creation plus
+                    match entry for that account.
+                  </Text>
+                </View>
 
-              <View style={styles.summaryCard}>
-                <Text style={styles.summaryKicker}>Workflow</Text>
-                <Text style={styles.summaryBody}>
-                  Use the queue on the left to approve or reject claim requests. The roster and ranking
-                  views update globally after each change.
-                </Text>
+                <View className="bg-surface border border-border rounded-2xl p-4 gap-2">
+                  <Text className="text-text-muted text-xs font-semibold uppercase tracking-widest">
+                    Workflow
+                  </Text>
+                  <Text className="text-text-secondary text-sm leading-relaxed">
+                    Use the queue on the left to approve or reject claim requests. The roster and
+                    ranking views update globally after each change.
+                  </Text>
+                </View>
               </View>
-            </View>
+            )}
           </View>
-        ) : !isAdmin ? (
-          <Text style={styles.stateText}>Admin access is required for this screen.</Text>
-        ) : requestsQuery.isLoading ? (
-          <Text style={styles.stateText}>Loading requests...</Text>
-        ) : requests.length ? (
-          requests.map((request) => (
-            <View key={request.id} style={styles.requestCard}>
-              <Text style={styles.requestTitle}>{request.requester_email}</Text>
-              <Text style={styles.requestBody}>
-                {request.existing_player_name
-                  ? `Wants to claim ${request.existing_player_name}`
-                  : `Proposed new player: ${request.proposed_player_name}`}
-              </Text>
-
-              <View style={styles.actionRow}>
-                <Pressable
-                  disabled={approveMutation.isPending || rejectMutation.isPending}
-                  onPress={() => approveMutation.mutate(request.id)}
-                  style={styles.approveButton}
-                >
-                  <Text style={styles.approveButtonText}>Approve</Text>
-                </Pressable>
-                <Pressable
-                  disabled={approveMutation.isPending || rejectMutation.isPending}
-                  onPress={() => rejectMutation.mutate(request.id)}
-                  style={styles.rejectButton}
-                >
-                  <Text style={styles.rejectButtonText}>Reject</Text>
-                </Pressable>
-              </View>
-            </View>
-          ))
-        ) : (
-          <Text style={styles.stateText}>No pending requests.</Text>
         )}
-      </ResponsiveScrollView>
-    </View>
+      </PageScroll>
+    </PageLayout>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: C.background,
-  },
-  header: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 12,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-  },
-  backButton: {
-    backgroundColor: C.backgroundCard,
-    borderColor: C.border,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  backButtonText: {
-    color: C.textSecondary,
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 13,
-  },
-  headerTitle: {
-    color: C.text,
-    fontFamily: "Inter_700Bold",
-    fontSize: 22,
-  },
-  headerSubtitle: {
-    color: C.textSecondary,
-    fontFamily: "Inter_400Regular",
-    fontSize: 13,
-  },
-  content: {
-    gap: 12,
-  },
-  contentDesktop: {
-    flexDirection: "row",
-    gap: 16,
-  },
-  desktopGrid: {
-    flexDirection: "row",
-    gap: 16,
-  },
-  queueColumn: {
-    flex: 1.25,
-    gap: 12,
-    minWidth: 0,
-  },
-  requestList: {
-    gap: 12,
-  },
-  sidebar: {
-    flex: 0.8,
-    gap: 12,
-    minWidth: 300,
-  },
-  stateText: {
-    color: C.textSecondary,
-    fontFamily: "Inter_500Medium",
-    fontSize: 14,
-    paddingVertical: 20,
-  },
-  requestCard: {
-    backgroundColor: C.backgroundCard,
-    borderColor: C.border,
-    borderRadius: 18,
-    borderWidth: 1,
-    gap: 10,
-    padding: 16,
-  },
-  requestTitle: {
-    color: C.text,
-    fontFamily: "Inter_700Bold",
-    fontSize: 16,
-  },
-  requestBody: {
-    color: C.textSecondary,
-    fontFamily: "Inter_400Regular",
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  actionRow: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  approveButton: {
-    alignItems: "center",
-    backgroundColor: C.success,
-    borderRadius: 12,
-    flex: 1,
-    paddingVertical: 12,
-  },
-  approveButtonText: {
-    color: "#FFFFFF",
-    fontFamily: "Inter_700Bold",
-    fontSize: 13,
-  },
-  rejectButton: {
-    alignItems: "center",
-    backgroundColor: "#FF453A",
-    borderRadius: 12,
-    flex: 1,
-    paddingVertical: 12,
-  },
-  rejectButtonText: {
-    color: "#FFFFFF",
-    fontFamily: "Inter_700Bold",
-    fontSize: 13,
-  },
-  summaryCard: {
-    backgroundColor: C.backgroundCard,
-    borderColor: C.border,
-    borderRadius: 18,
-    borderWidth: 1,
-    gap: 12,
-    padding: 16,
-  },
-  summaryKicker: {
-    color: C.textMuted,
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 11,
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
-  },
-  summaryTitle: {
-    color: C.text,
-    fontFamily: "Inter_700Bold",
-    fontSize: 18,
-  },
-  summaryBody: {
-    color: C.textSecondary,
-    fontFamily: "Inter_400Regular",
-    fontSize: 14,
-    lineHeight: 20,
-  },
-});

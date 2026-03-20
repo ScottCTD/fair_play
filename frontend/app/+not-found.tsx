@@ -4,38 +4,15 @@ CALLING SPEC:
 */
 
 import { Link } from "expo-router";
-import { View, Text, StyleSheet } from "react-native";
-import Colors from "@/constants/colors";
-
-const C = Colors.light;
+import { View, Text } from "@/tw";
 
 export default function NotFoundScreen() {
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Not Found</Text>
+    <View className="flex-1 bg-background items-center justify-center p-5 gap-4">
+      <Text className="text-text font-bold text-xl">Page Not Found</Text>
       <Link href="/sign-in">
-        <Text style={styles.link}>Go to sign in</Text>
+        <Text className="text-brand text-base font-semibold">Go to sign in →</Text>
       </Link>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 20,
-    backgroundColor: C.background,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: "700",
-    color: C.text,
-  },
-  link: {
-    marginTop: 16,
-    fontSize: 16,
-    color: C.tint,
-  },
-});
