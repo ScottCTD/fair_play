@@ -10,6 +10,7 @@ UI behavior:
 */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useMemo, useState } from "react";
 import { Alert, Platform } from "react-native";
@@ -157,6 +158,31 @@ function MatchupPills({
   );
 }
 
+function TableRenameButton({
+  disabled,
+  onPress,
+}: {
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityHint="Opens the table rename dialog."
+      accessibilityLabel="Edit table name"
+      accessibilityRole="button"
+      disabled={disabled}
+      hitSlop={8}
+      onPress={onPress}
+      className={[
+        "h-7 w-7 items-center justify-center rounded-full",
+        disabled ? "opacity-40" : "active:bg-surface-raised",
+      ].join(" ")}
+    >
+      <Feather name="edit-2" size={13} color="rgb(107 114 128)" />
+    </Pressable>
+  );
+}
+
 function ActiveTableCard({
   allowsResults,
   canRename,
@@ -195,13 +221,9 @@ function ActiveTableCard({
   if (!table.is_active || !table.encounter_id) {
     return (
       <View className="bg-surface border border-border rounded-2xl p-4 gap-2">
-        <View className="flex-row justify-between items-center gap-3">
+        <View className="flex-row items-center flex-wrap gap-1.5">
           <Text className="text-text font-bold text-base">{currentTableLabel(table.table_name, table.table_number)}</Text>
-          {canRename ? (
-            <Button size="sm" variant="ghost" disabled={isBusy} onPress={() => onRename(table)}>
-              Rename
-            </Button>
-          ) : null}
+          {canRename ? <TableRenameButton disabled={isBusy} onPress={() => onRename(table)} /> : null}
         </View>
         <Text className="text-text-secondary text-sm">Open now</Text>
       </View>
@@ -212,18 +234,16 @@ function ActiveTableCard({
     <View className="bg-surface border border-brand/30 rounded-2xl p-4 gap-3">
       <View className="flex-row justify-between items-start gap-3">
         <View className="gap-1">
-          <Text className="text-text font-bold text-base">{currentTableLabel(table.table_name, table.table_number)}</Text>
+          <View className="flex-row items-center flex-wrap gap-1.5">
+            <Text className="text-text font-bold text-base">{currentTableLabel(table.table_name, table.table_number)}</Text>
+            {canRename ? <TableRenameButton disabled={isBusy} onPress={() => onRename(table)} /> : null}
+          </View>
           <Text className="text-text-secondary text-sm">
             {defaultTableLabel(table.table_number)} · Encounter {table.encounter_number} · {formatSeriesFormat(selectedFormat.targetWins, selectedFormat.maxGames)}
           </Text>
         </View>
         <View className="items-end gap-2">
           <Text className="text-brand font-bold text-xs uppercase">Live</Text>
-          {canRename ? (
-            <Button size="sm" variant="ghost" disabled={isBusy} onPress={() => onRename(table)}>
-              Rename
-            </Button>
-          ) : null}
         </View>
       </View>
 
