@@ -1,8 +1,9 @@
 /*
 CALLING SPEC:
   import {
-    formatMatchOutcome,
-    formatMatchResultStatus,
+    formatEncounterOutcome,
+    formatEncounterResultStatus,
+    formatSeriesFormat,
     formatRelativeDate,
   } from "@/features/shared/format";
 
@@ -11,10 +12,10 @@ Formatting helpers:
   - Pure functions with no side effects.
 */
 
-import type { MatchOutcome } from "@/features/shared/types";
+import type { EncounterOutcome } from "@/features/shared/types";
 
-type MatchResultNames = {
-  outcome: MatchOutcome | null;
+type EncounterResultNames = {
+  outcome: EncounterOutcome | null;
   winner_player_id: string | null;
   player1_id: string;
   player1_name: string;
@@ -36,12 +37,31 @@ export function formatRelativeDate(value: string | null) {
   });
 }
 
-export function formatMatchOutcome(outcome: MatchOutcome | null) {
+export function formatSeriesFormat(targetWins: number | null, maxGames: number | null) {
+  if (!targetWins || !maxGames) {
+    return "Format unset";
+  }
+
+  if (targetWins === 1 && maxGames === 1) {
+    return "BO1";
+  }
+
+  if (maxGames === targetWins * 2 - 1) {
+    return `BO${maxGames}`;
+  }
+
+  return `${targetWins} wins / ${maxGames} max`;
+}
+
+export function formatEncounterOutcome(outcome: EncounterOutcome | null) {
   if (outcome === "player1_win") {
     return "Player 1 won";
   }
   if (outcome === "player2_win") {
     return "Player 2 won";
+  }
+  if (outcome === "tie") {
+    return "Tie";
   }
   if (outcome === "void") {
     return "Void";
@@ -49,25 +69,28 @@ export function formatMatchOutcome(outcome: MatchOutcome | null) {
   return "Pending";
 }
 
-/** Resolved match header: winner display name, not player1_win / player2_win. */
-export function formatMatchResultStatus(match: MatchResultNames) {
-  if (!match.outcome) {
+/** Resolved encounter header: winner display name, not player1_win / player2_win. */
+export function formatEncounterResultStatus(encounter: EncounterResultNames) {
+  if (!encounter.outcome) {
     return "Pending";
   }
-  if (match.outcome === "void") {
+  if (encounter.outcome === "void") {
     return "Void";
   }
-  if (match.winner_player_id === match.player1_id) {
-    return `${match.player1_name} won`;
+  if (encounter.outcome === "tie") {
+    return "Tie";
   }
-  if (match.winner_player_id === match.player2_id) {
-    return `${match.player2_name} won`;
+  if (encounter.winner_player_id === encounter.player1_id) {
+    return `${encounter.player1_name} won`;
   }
-  if (match.outcome === "player1_win") {
-    return `${match.player1_name} won`;
+  if (encounter.winner_player_id === encounter.player2_id) {
+    return `${encounter.player2_name} won`;
   }
-  if (match.outcome === "player2_win") {
-    return `${match.player2_name} won`;
+  if (encounter.outcome === "player1_win") {
+    return `${encounter.player1_name} won`;
+  }
+  if (encounter.outcome === "player2_win") {
+    return `${encounter.player2_name} won`;
   }
   return "Pending";
 }

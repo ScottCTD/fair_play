@@ -7,7 +7,7 @@ CALLING SPEC:
   getPlayerColor(playerId) -> CSS color string for a player
 
 Props:
-  playerId: string  — stable ID used to pick a color from the palette
+  playerId: string  — stable ID used to generate a player accent color
   name:     string  — display name; first letter is shown
   size?:    "xs" | "sm" | "md" | "lg"  default "md"
   showName? boolean  — renders name beside the avatar
@@ -16,23 +16,60 @@ Props:
 import React from "react";
 import { View, Text } from "@/tw";
 
-const PLAYER_COLORS = [
-  "#6366f1", // indigo
-  "#0ea5e9", // sky
-  "#10b981", // emerald
-  "#f59e0b", // amber
-  "#a855f7", // purple
-  "#f43f5e", // rose
-  "#14b8a6", // teal
-  "#3b82f6", // blue
-];
+function hashPlayerId(playerId: string) {
+  let hash = 0;
+  for (let i = 0; i < playerId.length; i += 1) {
+    hash = Math.imul(31, hash) + playerId.charCodeAt(i);
+  }
+  return hash >>> 0;
+}
+
+function hslToHex(hue: number, saturation: number, lightness: number) {
+  const s = saturation / 100;
+  const l = lightness / 100;
+  const chroma = (1 - Math.abs(2 * l - 1)) * s;
+  const scaledHue = hue / 60;
+  const x = chroma * (1 - Math.abs((scaledHue % 2) - 1));
+
+  let red = 0;
+  let green = 0;
+  let blue = 0;
+
+  if (scaledHue >= 0 && scaledHue < 1) {
+    red = chroma;
+    green = x;
+  } else if (scaledHue < 2) {
+    red = x;
+    green = chroma;
+  } else if (scaledHue < 3) {
+    green = chroma;
+    blue = x;
+  } else if (scaledHue < 4) {
+    green = x;
+    blue = chroma;
+  } else if (scaledHue < 5) {
+    red = x;
+    blue = chroma;
+  } else {
+    red = chroma;
+    blue = x;
+  }
+
+  const match = l - chroma / 2;
+  const toHex = (value: number) =>
+    Math.round((value + match) * 255)
+      .toString(16)
+      .padStart(2, "0");
+
+  return `#${toHex(red)}${toHex(green)}${toHex(blue)}`;
+}
 
 export function getPlayerColor(playerId: string): string {
-  let hash = 0;
-  for (let i = 0; i < playerId.length; i++) {
-    hash = playerId.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  return PLAYER_COLORS[Math.abs(hash) % PLAYER_COLORS.length];
+  const hash = hashPlayerId(playerId);
+  const hue = hash % 360;
+  const saturation = 62 + ((hash >> 9) % 14);
+  const lightness = 46 + ((hash >> 17) % 10);
+  return hslToHex(hue, saturation, lightness);
 }
 
 type AvatarSize = "xs" | "sm" | "md" | "lg";

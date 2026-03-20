@@ -19,7 +19,7 @@ export async function listRankings() {
     fetcher: async () => {
       const { data, error } = await supabase
         .from("rankings")
-        .select("player_id, display_name, claimed_by_user_id, current_rating, wins_count, losses_count, played_count")
+        .select("player_id, display_name, current_rating, wins_count, losses_count, ties_count, played_count")
         .order("current_rating", { ascending: false })
         .order("wins_count", { ascending: false });
 
@@ -30,10 +30,10 @@ export async function listRankings() {
       return (data ?? []).map((row) => ({
         player_id: row.player_id,
         display_name: row.display_name,
-        claimed_by_user_id: row.claimed_by_user_id,
         rating: Number(row.current_rating),
         wins: row.wins_count,
         losses: row.losses_count,
+        ties: row.ties_count,
         played: row.played_count,
       })) as RankingRow[];
     },

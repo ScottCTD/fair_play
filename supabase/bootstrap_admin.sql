@@ -2,7 +2,7 @@
 --
 -- CALLING SPEC:
 --   Inputs: replace the placeholder email with the first admin's email.
---   Outputs: upgrades the matching profile row to admin + approved.
+--   Outputs: upgrades the matching profile row to admin.
 --   Side effects: one-time manual database change in Supabase SQL editor.
 
 do $$
@@ -21,8 +21,6 @@ begin
 
   update public.profiles
   set role = 'admin',
-      status = 'approved',
-      approved_at = now(),
       updated_at = now()
   where id = v_profile_id;
 end;

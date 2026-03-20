@@ -6,7 +6,7 @@ CALLING SPEC:
 
 UI behavior:
   - Lists active and historical sessions.
-  - Lets approved members create new sessions using the shared player roster.
+  - Lets admins create new live sessions.
 */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,16 +23,22 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { listPlayers } from "@/features/players/player-service";
 import { CreateSessionModal } from "@/features/sessions/CreateSessionModal";
 import { createSession, listSessions } from "@/features/sessions/session-service";
+import { formatSeriesFormat } from "@/features/shared/format";
 import { showAlert } from "@/features/shared/feedback";
-import { useResponsiveLayout } from "@/features/shared/responsive";
 import { View, Text, Pressable } from "@/tw";
 import type { SessionSummaryRow } from "@/features/shared/types";
 
-function activeSessionListMeta(session: SessionSummaryRow) {
-  if (session.matches_per_round <= 0) {
-    return `${session.player_count} players · ${session.resolved_matches} results (all rounds)`;
+function sessionListMeta(session: SessionSummaryRow) {
+  const players = `${session.player_count ?? 0} players`;
+  const tables = `${session.table_count ?? 1} tables`;
+
+  if (session.status === "active") {
+    const covered = `${session.covered_pair_count ?? 0}/${session.unique_pair_count ?? 0} pairs`;
+    const live = `${session.active_table_count ?? 0} live`;
+    return `${players} · ${tables} · ${covered} · ${live}`;
   }
-  return `${session.player_count} players · Round ${session.current_round_number} · ${session.resolved_in_current_round}/${session.matches_per_round} this round · ${session.resolved_matches} results (all rounds)`;
+
+  return `${players} · ${tables} · ${session.completed_encounter_count ?? 0} encounters`;
 }
 
 function SessionRow({ onPress, session }: { onPress: () => void; session: SessionSummaryRow }) {
@@ -44,10 +50,9 @@ function SessionRow({ onPress, session }: { onPress: () => void; session: Sessio
     >
       <View className="flex-1 gap-1">
         <Text className="text-text font-bold text-sm">{session.title}</Text>
+        <Text className="text-text-muted text-xs">{sessionListMeta(session)}</Text>
         <Text className="text-text-muted text-xs">
-          {isActive
-            ? activeSessionListMeta(session)
-            : `${session.player_count} players · ${session.total_matches} matches`}
+          Default {formatSeriesFormat(session.default_target_wins ?? 1, session.default_max_games ?? 1)}
         </Text>
       </View>
       <Badge variant={isActive ? "live" : "archived"}>{isActive ? "Live" : session.status}</Badge>
@@ -58,17 +63,16 @@ function SessionRow({ onPress, session }: { onPress: () => void; session: Sessio
 export function SessionsScreen() {
   const queryClient = useQueryClient();
   const router = useRouter();
-  const { canManageClub } = useAuth();
-  const { isDesktop } = useResponsiveLayout();
+  const { isAdmin } = useAuth();
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
   const sessionsQuery = useQuery({ queryKey: ["sessions"], queryFn: listSessions });
   const playersQuery = useQuery({ queryKey: ["players"], queryFn: listPlayers });
   const activePlayers = useMemo(
-    () => (playersQuery.data ?? []).filter((p) => p.status === "active"),
+    () => (playersQuery.data ?? []).filter((player) => player.status === "active"),
     [playersQuery.data]
   );
-  const canOpenCreate = canManageClub && activePlayers.length >= 3;
+  const canOpenCreate = isAdmin && activePlayers.length >= 3;
 
   const createMutation = useMutation({
     mutationFn: createSession,
@@ -104,98 +108,74 @@ export function SessionsScreen() {
     <PageLayout>
       <PageHeader
         title="Sessions"
-        subtitle="Weekly round robins that feed one shared Elo ladder."
-        action={
-          canManageClub ? (
-            <Button size="sm" disabled={!canOpenCreate} onPress={() => setIsCreateModalOpen(true)}>
-              New session
+        subtitle="Live multi-table sessions that feed one shared Elo ladder."
+        action={(
+          <View className="flex-row gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onPress={() => router.push(isAdmin ? "/players" : "/sign-in")}
+            >
+              Admin
             </Button>
-          ) : undefined
-        }
+            {isAdmin ? (
+              <Button size="sm" disabled={!canOpenCreate} onPress={() => setIsCreateModalOpen(true)}>
+                New session
+              </Button>
+            ) : null}
+          </View>
+        )}
       />
 
       <PageScroll>
-        <View style={isDesktop ? { flexDirection: "row", gap: 16 } : { gap: 12 }}>
-          <View style={isDesktop ? { flex: 1.5, gap: 12 } : { gap: 12 }}>
-            {!canManageClub && (
-              <View className="bg-blue-50 border border-blue-200 rounded-2xl p-4 gap-2">
-                <Text className="text-text font-bold text-base">Viewing mode</Text>
-                <Text className="text-text-secondary text-sm leading-relaxed">
-                  You can see all sessions, but only approved members can create sessions and enter results.
-                </Text>
-              </View>
-            )}
-
-            {canManageClub && activePlayers.length < 3 && (
-              <View className="bg-amber-50 border border-amber-200 rounded-2xl p-4 gap-2">
-                <Text className="text-text font-bold text-base">Need more players</Text>
-                <Text className="text-text-secondary text-sm leading-relaxed">
-                  Add at least three active players from the Players tab before starting a new session.
-                </Text>
-              </View>
-            )}
-
-            <View className="flex-row items-baseline justify-between mt-1">
-              <Text className="text-text font-bold text-lg">Active sessions</Text>
-              <Text className="text-text-muted text-xs font-medium">{totals.active} live</Text>
-            </View>
-
-            {sessionsQuery.isLoading ? (
-              <><SkeletonCard /><SkeletonCard /></>
-            ) : activeSessions.length === 0 ? (
-              <EmptyState message="No active sessions." />
-            ) : (
-              activeSessions.map((s) => (
-                <SessionRow key={s.id} session={s} onPress={() => openSession(s.id)} />
-              ))
-            )}
-
-            <View className="flex-row items-baseline justify-between mt-2">
-              <Text className="text-text font-bold text-lg">History</Text>
-              <Text className="text-text-muted text-xs font-medium">{totals.archived} archived</Text>
-            </View>
-
-            {archivedSessions.length === 0 ? (
-              <EmptyState message="No archived sessions yet." />
-            ) : (
-              archivedSessions.map((s) => (
-                <SessionRow key={s.id} session={s} onPress={() => openSession(s.id)} />
-              ))
-            )}
-          </View>
-
-          {isDesktop && (
-            <View style={{ width: 288, gap: 12 }}>
-              <View className="bg-surface border border-border rounded-2xl p-4 gap-3">
-                <Text className="text-text-muted text-xs font-semibold uppercase tracking-widest">
-                  Club snapshot
-                </Text>
-                <Text className="text-text font-bold text-base">Session volume</Text>
-                <View className="flex-row gap-2">
-                  <StatCard value={totals.active} label="Active" />
-                  <StatCard value={totals.archived} label="Archived" />
-                  <StatCard value={totals.players} label="Players" />
-                </View>
-              </View>
-
-              <View className="bg-surface border border-border rounded-2xl p-4 gap-2">
-                <Text className="text-text-muted text-xs font-semibold uppercase tracking-widest">
-                  Workflow
-                </Text>
-                <Text className="text-text-secondary text-sm leading-relaxed">
-                  Approved members can open the create-session dialog, select 3 to 8 active players,
-                  and the backend will generate the round-robin fixture list.
-                </Text>
-              </View>
-            </View>
-          )}
+        <View className="flex-row gap-2">
+          <StatCard value={totals.active} label="Live" />
+          <StatCard value={totals.archived} label="Archived" />
+          <StatCard value={totals.players} label="Players" />
         </View>
+
+        {isAdmin && activePlayers.length < 3 && (
+          <View className="bg-warning-soft border border-warning/20 rounded-2xl p-4 gap-2">
+            <Text className="text-text font-bold text-sm">Need more players</Text>
+            <Text className="text-text-secondary text-xs leading-relaxed">
+              Add at least three active players from the Players tab before starting a session.
+            </Text>
+          </View>
+        )}
+
+        <View className="flex-row items-baseline justify-between mt-1">
+          <Text className="text-text font-bold text-lg">Live now</Text>
+          <Text className="text-text-muted text-xs font-medium">{totals.active} active</Text>
+        </View>
+
+        {sessionsQuery.isLoading ? (
+          <><SkeletonCard /><SkeletonCard /></>
+        ) : activeSessions.length === 0 ? (
+          <EmptyState message="No active sessions." />
+        ) : (
+          activeSessions.map((session) => (
+            <SessionRow key={session.id} session={session} onPress={() => openSession(session.id)} />
+          ))
+        )}
+
+        <View className="flex-row items-baseline justify-between mt-2">
+          <Text className="text-text font-bold text-lg">History</Text>
+          <Text className="text-text-muted text-xs font-medium">{totals.archived} archived</Text>
+        </View>
+
+        {archivedSessions.length === 0 ? (
+          <EmptyState message="No archived sessions yet." />
+        ) : (
+          archivedSessions.map((session) => (
+            <SessionRow key={session.id} session={session} onPress={() => openSession(session.id)} />
+          ))
+        )}
       </PageScroll>
 
       <CreateSessionModal
         isSubmitting={createMutation.isPending}
         onClose={() => setIsCreateModalOpen(false)}
-        onSubmit={(title, playerIds) => createMutation.mutate({ title, playerIds })}
+        onSubmit={(payload) => createMutation.mutate(payload)}
         players={activePlayers}
         visible={isCreateModalOpen}
       />

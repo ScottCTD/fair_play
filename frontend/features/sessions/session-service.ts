@@ -4,28 +4,38 @@ CALLING SPEC:
     listSessions,
     getSessionDetail,
     createSession,
-    recordMatchResult
+    startSessionEncounter,
+    recordSessionEncounter,
+    correctSessionEncounter,
+    completeSession,
   } from "@/features/sessions/session-service";
 
 Supabase reads:
   - session_summaries_view
   - session_players_view
-  - session_matches_view
+  - session_tables_view
+  - session_completed_encounters_view
+  - rpc("list_session_suggestions")
 
 Supabase writes:
   - rpc("create_session")
-  - rpc("record_match_result")
+  - rpc("start_session_encounter")
+  - rpc("record_session_encounter")
+  - rpc("correct_session_encounter")
   - rpc("complete_session")
+  - rpc("reset_session_history")
 */
 
 import { fetchWithCache } from "@/lib/cache";
 import { supabase } from "@/lib/supabase";
 import type {
-  MatchOutcome,
+  EncounterOutcome,
   SessionDetail,
-  SessionMatchRow,
-  SessionPlayerRow,
+  SessionEncounterRow,
+  SessionRosterPlayerRow,
+  SessionSuggestionRow,
   SessionSummaryRow,
+  SessionTableRow,
 } from "@/features/shared/types";
 
 export async function listSessions() {
@@ -35,7 +45,7 @@ export async function listSessions() {
       const { data, error } = await supabase
         .from("session_summaries_view")
         .select(
-          "id, title, status, created_at, completed_at, player_count, total_matches, resolved_matches, current_round_number, matches_per_round, pending_match_count, resolved_in_current_round"
+          "id, title, status, created_at, completed_at, table_count, default_target_wins, default_max_games, player_count, unique_pair_count, covered_pair_count, active_table_count, open_table_count, completed_encounter_count"
         )
         .order("created_at", { ascending: false });
 
@@ -49,26 +59,36 @@ export async function listSessions() {
 }
 
 export async function getSessionDetail(sessionId: string): Promise<SessionDetail> {
-  const [sessionResult, playersResult, matchesResult] = await Promise.all([
+  const [sessionResult, playersResult, tablesResult, completedResult, suggestionsResult] = await Promise.all([
     supabase
       .from("session_summaries_view")
       .select(
-        "id, title, status, created_at, completed_at, player_count, total_matches, resolved_matches, current_round_number, matches_per_round, pending_match_count, resolved_in_current_round"
+        "id, title, status, created_at, completed_at, table_count, default_target_wins, default_max_games, player_count, unique_pair_count, covered_pair_count, active_table_count, open_table_count, completed_encounter_count"
       )
       .eq("id", sessionId)
       .single(),
     supabase
       .from("session_players_view")
-      .select("player_id, display_name, rating")
+      .select("player_id, seed_order, display_name, rating")
       .eq("session_id", sessionId)
-      .order("display_name", { ascending: true }),
+      .order("seed_order", { ascending: true }),
     supabase
-      .from("session_matches_view")
+      .from("session_tables_view")
       .select(
-        "id, round_number, sequence_number, player1_id, player1_name, player2_id, player2_name, outcome, winner_player_id, completed_at, player1_rating_before, player1_rating_after, player2_rating_before, player2_rating_after"
+        "session_id, table_number, table_name, encounter_id, pairing_id, encounter_number, player1_id, player1_name, player2_id, player2_name, target_wins, max_games, started_at, started_by_user_id, is_active"
       )
       .eq("session_id", sessionId)
-      .order("sequence_number", { ascending: true }),
+      .order("table_number", { ascending: true }),
+    supabase
+      .from("session_completed_encounters_view")
+      .select(
+        "id, session_id, pairing_id, encounter_number, table_number, player1_id, player1_name, player2_id, player2_name, target_wins, max_games, outcome, winner_player_id, started_at, completed_at, recorded_by_user_id, player1_rating_before, player1_rating_after, player2_rating_before, player2_rating_after"
+      )
+      .eq("session_id", sessionId)
+      .order("completed_at", { ascending: false }),
+    supabase.rpc("list_session_suggestions", {
+      p_session_id: sessionId,
+    }),
   ]);
 
   if (sessionResult.error) {
@@ -77,27 +97,44 @@ export async function getSessionDetail(sessionId: string): Promise<SessionDetail
   if (playersResult.error) {
     throw playersResult.error;
   }
-  if (matchesResult.error) {
-    throw matchesResult.error;
+  if (tablesResult.error) {
+    throw tablesResult.error;
+  }
+  if (completedResult.error) {
+    throw completedResult.error;
+  }
+  if (suggestionsResult.error) {
+    throw suggestionsResult.error;
   }
 
   return {
     session: sessionResult.data as SessionSummaryRow,
-    players: (playersResult.data ?? []) as SessionPlayerRow[],
-    matches: (matchesResult.data ?? []) as SessionMatchRow[],
+    players: (playersResult.data ?? []) as SessionRosterPlayerRow[],
+    tables: (tablesResult.data ?? []) as SessionTableRow[],
+    suggestions: (suggestionsResult.data ?? []) as SessionSuggestionRow[],
+    completedEncounters: (completedResult.data ?? []) as SessionEncounterRow[],
   };
 }
 
 export async function createSession({
+  defaultMaxGames,
+  defaultTargetWins,
+  tableCount,
   title,
   playerIds,
 }: {
+  defaultMaxGames: number;
+  defaultTargetWins: number;
+  tableCount: number;
   title: string;
   playerIds: string[];
 }) {
   const { data, error } = await supabase.rpc("create_session", {
     p_session_title: title.trim(),
     p_player_ids: playerIds,
+    p_table_count: tableCount,
+    p_default_target_wins: defaultTargetWins,
+    p_default_max_games: defaultMaxGames,
   });
 
   if (error) {
@@ -117,19 +154,100 @@ export async function createSession({
   throw new Error("create_session did not return a session_id");
 }
 
-export async function recordMatchResult({
-  matchId,
+export async function startSessionEncounter({
+  maxGames,
+  pairingId,
+  sessionId,
+  tableNumber,
+  targetWins,
+}: {
+  maxGames?: number;
+  pairingId?: string | null;
+  sessionId: string;
+  tableNumber: number;
+  targetWins?: number;
+}) {
+  const { error } = await supabase.rpc("start_session_encounter", {
+    p_session_id: sessionId,
+    p_table_number: tableNumber,
+    p_pairing_id: pairingId ?? null,
+    p_target_wins: targetWins ?? null,
+    p_max_games: maxGames ?? null,
+  });
+
+  if (error) {
+    throw error;
+  }
+}
+
+export async function renameSessionTable({
+  sessionId,
+  tableName,
+  tableNumber,
+}: {
+  sessionId: string;
+  tableName?: string;
+  tableNumber: number;
+}) {
+  const { error } = await supabase.rpc("rename_session_table", {
+    p_session_id: sessionId,
+    p_table_number: tableNumber,
+    p_table_name: tableName?.trim() || null,
+  });
+
+  if (error) {
+    throw error;
+  }
+}
+
+export async function recordSessionEncounter({
+  encounterId,
+  maxGames,
   outcome,
+  targetWins,
   winnerPlayerId,
 }: {
-  matchId: string;
-  outcome: MatchOutcome;
+  encounterId: string;
+  maxGames?: number;
+  outcome: EncounterOutcome;
+  targetWins?: number;
   winnerPlayerId?: string | null;
 }) {
-  const { error } = await supabase.rpc("record_match_result", {
-    p_match_id: matchId,
+  const { error } = await supabase.rpc("record_session_encounter", {
+    p_encounter_id: encounterId,
     p_outcome: outcome,
     p_winner_player_id: winnerPlayerId ?? null,
+    p_target_wins: targetWins ?? null,
+    p_max_games: maxGames ?? null,
+  });
+
+  if (error) {
+    throw error;
+  }
+}
+
+export async function correctSessionEncounter({
+  encounterId,
+  maxGames,
+  outcome,
+  reason,
+  targetWins,
+  winnerPlayerId,
+}: {
+  encounterId: string;
+  maxGames?: number;
+  outcome: EncounterOutcome;
+  reason?: string;
+  targetWins?: number;
+  winnerPlayerId?: string | null;
+}) {
+  const { error } = await supabase.rpc("correct_session_encounter", {
+    p_encounter_id: encounterId,
+    p_outcome: outcome,
+    p_winner_player_id: winnerPlayerId ?? null,
+    p_reason: reason?.trim() || null,
+    p_target_wins: targetWins ?? null,
+    p_max_games: maxGames ?? null,
   });
 
   if (error) {
@@ -141,6 +259,14 @@ export async function completeSession(sessionId: string) {
   const { error } = await supabase.rpc("complete_session", {
     p_session_id: sessionId,
   });
+
+  if (error) {
+    throw error;
+  }
+}
+
+export async function resetSessionHistory() {
+  const { error } = await supabase.rpc("reset_session_history");
 
   if (error) {
     throw error;

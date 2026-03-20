@@ -10,8 +10,8 @@ CALLING SPEC:
   </PageLayout>
 
   PageLayout:  full-screen flex container, sets background color
-  PageHeader:  centered max-width header with title / subtitle / optional action button
-  PageScroll:  centered max-width scroll container
+  PageHeader:  title / subtitle / optional action button
+  PageScroll:  scroll container with bottom inset
 
 Props (PageHeader):
   title:     string
@@ -21,15 +21,13 @@ Props (PageHeader):
 
 Props (PageScroll):
   children:   React.ReactNode
-  contentClassName?: string  — extra Tailwind classes for inner content view
+  contentClassName?: string
 */
 
 import React from "react";
 import { ScrollView as RNScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { View, Text, type ScrollViewProps } from "@/tw";
-
-const MAX_WIDTH = 1240;
 
 export function PageLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -48,23 +46,18 @@ export function PageHeader({ action, backButton, subtitle, title }: PageHeaderPr
   const insets = useSafeAreaInsets();
   return (
     <View
-      className="w-full items-center"
+      className="w-full px-5 py-3 gap-1"
       style={{ paddingTop: Math.max(insets.top, 16) }}
     >
-      <View
-        className="w-full px-5 py-3 gap-1"
-        style={{ maxWidth: MAX_WIDTH }}
-      >
-        {backButton}
-        <View className="flex-row items-center gap-3">
-          <View className="flex-1 gap-0.5">
-            <Text className="text-text font-bold text-2xl">{title}</Text>
-            {subtitle && (
-              <Text className="text-text-secondary text-sm">{subtitle}</Text>
-            )}
-          </View>
-          {action}
+      {backButton}
+      <View className="flex-row items-center gap-3">
+        <View className="flex-1 gap-0.5">
+          <Text className="text-text font-bold text-2xl">{title}</Text>
+          {subtitle && (
+            <Text className="text-text-secondary text-sm">{subtitle}</Text>
+          )}
         </View>
+        {action}
       </View>
     </View>
   );
@@ -83,14 +76,11 @@ export function PageScroll({ children, contentClassName, ...rest }: PageScrollPr
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{
         flexGrow: 1,
-        width: "100%",
-        alignItems: "center",
         paddingBottom: insets.bottom + 96,
       }}
     >
       <View
         className={["w-full px-5 gap-3", contentClassName ?? ""].filter(Boolean).join(" ")}
-        style={{ maxWidth: MAX_WIDTH }}
       >
         {children}
       </View>

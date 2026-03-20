@@ -5,7 +5,7 @@ CALLING SPEC:
   <CreatePlayerModal isSubmitting={false} onClose={fn} onSubmit={fn} visible />
 
 UI behavior:
-  - Lets approved members add an unclaimed active player to the global roster.
+  - Lets admins add a player to the global roster.
   - Resets local form state when the dialog closes.
 */
 
@@ -35,7 +35,7 @@ export function CreatePlayerModal({ isSubmitting, onClose, onSubmit, visible }: 
   return (
     <Dialog visible={visible} onClose={onClose} title="Add player">
       <Text className="text-text-secondary text-sm">
-        Add an unclaimed player to the global roster so they can be included in sessions.
+        Add a player to the shared roster so they can be included in live sessions.
       </Text>
 
       <Input
@@ -46,7 +46,7 @@ export function CreatePlayerModal({ isSubmitting, onClose, onSubmit, visible }: 
 
       <Text className="text-text-muted text-xs">
         {trimmed.length === 0
-          ? "Enter a player name to seed the roster."
+          ? "Enter a player name for the roster."
           : "Ready to add a new club player."}
       </Text>
 

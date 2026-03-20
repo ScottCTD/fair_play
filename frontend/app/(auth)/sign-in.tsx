@@ -1,6 +1,6 @@
 /*
 CALLING SPEC:
-  Expo Router route for email/password sign-in and sign-up.
+  Expo Router route for admin email/password sign-in.
 */
 
 import { AuthScreen } from "@/features/auth/AuthScreen";

@@ -12,12 +12,11 @@ This project no longer runs a custom backend. Supabase is the hosted backend, an
 
 ## 2. Configure Supabase Auth
 
-For this app, auth is `email + password`.
+For this app, the live floor is public and admin auth is `email + password`.
 
 1. In the Supabase dashboard, open `Authentication`.
 2. Keep the Email provider enabled.
-3. For this prototype, disable email confirmation so signup returns a session immediately.
-   - Supabase documents that when email confirmation is disabled, signup returns a live session instead of requiring inbox verification.
+3. Disable any public self-signup flow you do not want admins to use.
 
 ## 3. Apply the database schema
 
@@ -50,9 +49,9 @@ Supabase's current CLI docs support running the CLI with `npx` instead of a glob
 3. Open `supabase/bootstrap_admin.sql`.
 4. Replace `admin@example.com` with that real email.
 5. Run the script in the Supabase SQL editor.
-6. Sign out and sign back in if the role/status does not refresh immediately.
+6. Sign out and sign back in if the admin role does not refresh immediately.
 
-That account will now be able to review player claim requests.
+That account will now be able to create sessions, manage the roster, and reset history.
 
 ## 5. Configure the Expo app locally
 
@@ -76,10 +75,10 @@ The same Expo app supports iOS, Android, and web.
 
 ## 6. Local usage flow
 
-1. Sign up or sign in with email/password.
-2. If you are not approved yet, open the `Players` tab and submit a claim request.
-3. If you are the admin, open `Players -> Review` and approve requests.
-4. Approved members can create sessions and record results.
+1. Open the app and go straight to the public sessions floor.
+2. Anyone can browse sessions, rankings, and the roster.
+3. Anyone can start tables, record outcomes, correct outcomes, and complete active sessions.
+4. Use the `Admin` button to sign in for roster management, session creation, and history reset.
 
 ## 7. Deploy Supabase
 

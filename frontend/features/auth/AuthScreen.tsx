@@ -5,25 +5,25 @@ CALLING SPEC:
   <AuthScreen />
 
 UI behavior:
-  - Lets users sign in or sign up with email/password.
-  - Explains that player claim and match permissions are approved after login.
+  - Lets admins sign in with email/password.
+  - Sends everyone else back to the public session floor.
 */
 
+import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import { KeyboardAvoidingView, Platform } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { StatCard } from "@/components/ui/StatCard";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { showAlert } from "@/features/shared/feedback";
 import { View, Text, Pressable } from "@/tw";
 
-type Mode = "sign-in" | "sign-up";
-
 export function AuthScreen() {
-  const { signIn, signUp } = useAuth();
-  const [mode, setMode] = useState<Mode>("sign-in");
+  const router = useRouter();
+  const { signIn } = useAuth();
+  const insets = useSafeAreaInsets();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -35,15 +35,8 @@ export function AuthScreen() {
     }
     setIsSubmitting(true);
     try {
-      if (mode === "sign-in") {
-        await signIn(email.trim(), password);
-      } else {
-        await signUp(email.trim(), password);
-        showAlert(
-          "Account created",
-          "You can now browse the club data. Request a player claim after you sign in."
-        );
-      }
+      await signIn(email.trim(), password);
+      router.replace("/sessions");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Something went wrong.";
       showAlert("Auth failed", message);
@@ -53,73 +46,68 @@ export function AuthScreen() {
   };
 
   return (
-    <View className="flex-1 bg-background font-sans items-center justify-center p-5">
-      <View className="w-full max-w-xl gap-6">
-        <View className="gap-2">
-          <Text className="text-brand font-bold text-sm uppercase tracking-widest">Fair Play</Text>
-          <Text className="text-text font-bold text-3xl leading-tight">
-            Club ladder, weekly sessions, one shared record.
-          </Text>
-          <Text className="text-text-secondary text-sm leading-relaxed">
-            Sign in first. Player claims and match permissions are reviewed by an admin after login.
-          </Text>
-        </View>
-
-        <View className="flex-row gap-3">
-          <StatCard value="Global" label="Rankings & history" />
-          <StatCard value="1" label="Claimed player per user" />
-          <StatCard value="Admin" label="Reviews requests" />
-        </View>
-
+    <View className="flex-1 bg-background font-sans">
+      <ScrollView
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: "center",
+          paddingHorizontal: 20,
+          paddingTop: Math.max(insets.top, 24),
+          paddingBottom: insets.bottom + 24,
+        }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
-          <View className="bg-surface border border-border rounded-3xl p-5 gap-4">
-            <View className="flex-row gap-2.5">
-              {(["sign-in", "sign-up"] as Mode[]).map((value) => (
-                <Pressable
-                  key={value}
-                  onPress={() => setMode(value)}
-                  className={[
-                    "px-4 py-2 rounded-full border",
-                    mode === value ? "bg-brand border-brand" : "bg-background border-border",
-                  ].join(" ")}
-                >
-                  <Text
-                    className={[
-                      "font-semibold text-sm",
-                      mode === value ? "text-white" : "text-text-secondary",
-                    ].join(" ")}
-                  >
-                    {value === "sign-in" ? "Sign In" : "Create Account"}
-                  </Text>
-                </Pressable>
-              ))}
+          <View className="gap-6">
+            <View className="gap-2">
+              <Text className="text-brand font-bold text-sm uppercase tracking-widest">Fair Play</Text>
+              <Text className="text-text font-bold text-2xl leading-tight">
+                Admin sign-in only.
+              </Text>
+              <Text className="text-text-secondary text-sm leading-relaxed">
+                The live floor is public. Use this screen only for admin actions like creating
+                sessions, managing the roster, and resetting history.
+              </Text>
             </View>
 
-            <Input
-              label="Email"
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="email-address"
-              onChangeText={setEmail}
-              placeholder="you@club.com"
-              value={email}
-            />
+            <View className="bg-surface border border-border rounded-3xl p-5 gap-4">
+              <Input
+                label="Email"
+                autoCapitalize="none"
+                autoComplete="email"
+                autoCorrect={false}
+                inputMode="email"
+                keyboardType="email-address"
+                onChangeText={setEmail}
+                placeholder="you@club.com"
+                textContentType="emailAddress"
+                value={email}
+              />
 
-            <Input
-              label="Password"
-              autoCapitalize="none"
-              onChangeText={setPassword}
-              placeholder="At least 6 characters"
-              secureTextEntry
-              value={password}
-            />
+              <Input
+                label="Password"
+                autoCapitalize="none"
+                autoComplete="current-password"
+                autoCorrect={false}
+                onChangeText={setPassword}
+                placeholder="Admin password"
+                secureTextEntry
+                textContentType="password"
+                value={password}
+              />
 
-            <Button disabled={isSubmitting} loading={isSubmitting} fullWidth onPress={handleSubmit}>
-              {mode === "sign-in" ? "Sign In" : "Create Account"}
-            </Button>
+              <Button disabled={isSubmitting} loading={isSubmitting} fullWidth onPress={handleSubmit}>
+                Admin sign in
+              </Button>
+
+              <Pressable onPress={() => router.replace("/sessions")} className="self-center px-2 py-1">
+                <Text className="text-brand font-semibold text-sm">Back to sessions</Text>
+              </Pressable>
+            </View>
           </View>
         </KeyboardAvoidingView>
-      </View>
+      </ScrollView>
     </View>
   );
 }

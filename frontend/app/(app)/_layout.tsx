@@ -1,29 +1,16 @@
 /*
 CALLING SPEC:
-  Expo Router group layout for signed-in screens.
+  Expo Router group layout for the public app shell.
 */
 
-import { Redirect, Stack } from "expo-router";
-
-import { useAuth } from "@/features/auth/AuthProvider";
+import { Stack } from "expo-router";
 
 export default function AppLayout() {
-  const { isLoading, session } = useAuth();
-
-  if (isLoading) {
-    return null;
-  }
-
-  if (!session) {
-    return <Redirect href="/sign-in" />;
-  }
-
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="players/[id]" options={{ headerShown: false }} />
       <Stack.Screen name="sessions/[id]" options={{ headerShown: false }} />
-      <Stack.Screen name="admin/requests" options={{ headerShown: false, presentation: "modal" }} />
     </Stack>
   );
 }

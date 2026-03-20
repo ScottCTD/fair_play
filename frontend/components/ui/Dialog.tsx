@@ -9,7 +9,7 @@ CALLING SPEC:
 
 Behavior:
   - Native Modal on iOS/Android (slide up animation on mobile, fade on desktop).
-  - In-tree absolute overlay on web (avoids pointer event issues with RN Web modals).
+  - In-tree fixed overlay on web (avoids pointer event issues with RN Web modals).
   - Backdrop tap dismisses via onClose.
   - Card is max 90% viewport height with internal scroll.
 
@@ -26,57 +26,91 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  View as RNView,
+  type ViewStyle,
 } from "react-native";
 import { View, Text, Pressable } from "@/tw";
 
+const WEB_TAB_BAR_HEIGHT = 64;
+
 type DialogProps = {
   children: React.ReactNode;
+  contentStyle?: ViewStyle;
+  footer?: React.ReactNode;
   onClose: () => void;
+  scrollable?: boolean;
   title: string;
   visible: boolean;
 };
 
-function DialogBody({ children, onClose, title }: Omit<DialogProps, "visible">) {
+const webOverlayStyle: ViewStyle =
+  Platform.OS === "web"
+    ? { position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 9999 }
+    : StyleSheet.absoluteFillObject;
+
+function DialogBody({
+  children,
+  contentStyle,
+  footer,
+  onClose,
+  scrollable = true,
+  title,
+}: Omit<DialogProps, "visible">) {
   return (
-    <RNView style={StyleSheet.absoluteFill} className="">
-      <View className="absolute inset-0 bg-black/40" style={StyleSheet.absoluteFill}>
-        <Pressable
-          accessibilityLabel="Dismiss"
-          onPress={onClose}
-          className="absolute inset-0"
-          style={StyleSheet.absoluteFill}
-        />
-      </View>
+    <View style={webOverlayStyle}>
+      <Pressable
+        accessibilityLabel="Dismiss"
+        onPress={onClose}
+        className="absolute inset-0 bg-black/40"
+        style={StyleSheet.absoluteFill}
+      />
       <View
         style={[
           StyleSheet.absoluteFill,
           { justifyContent: "flex-end", alignItems: "center" },
         ]}
-        className="md:justify-center md:p-6"
+        className=""
         pointerEvents="box-none"
       >
-        <View className="bg-surface rounded-t-3xl md:rounded-3xl w-full md:max-w-xl max-h-[90%] p-5 gap-4">
-          <Text className="text-text font-bold text-xl">{title}</Text>
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            style={{ maxHeight: "90%" }}
-            contentContainerStyle={{ gap: 12 }}
-          >
-            {children}
-          </ScrollView>
+        <View
+          className="bg-surface rounded-t-3xl w-full max-h-[90%] min-h-0"
+          style={[
+            Platform.OS === "web" ? { marginBottom: WEB_TAB_BAR_HEIGHT } : null,
+            contentStyle,
+          ]}
+        >
+          <View className="min-h-0 p-5 gap-4" style={{ flexShrink: 1 }}>
+            <Text className="text-text font-bold text-xl">{title}</Text>
+            {scrollable ? (
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                style={{ flexShrink: 1 }}
+                contentContainerStyle={{ gap: 12, paddingBottom: 4 }}
+              >
+                {children}
+              </ScrollView>
+            ) : (
+              <View className="gap-3">{children}</View>
+            )}
+            {footer ? <View>{footer}</View> : null}
+          </View>
         </View>
       </View>
-    </RNView>
+    </View>
   );
 }
 
-export function Dialog({ children, onClose, title, visible }: DialogProps) {
+export function Dialog({ children, contentStyle, footer, onClose, scrollable, title, visible }: DialogProps) {
   if (!visible) return null;
 
   if (Platform.OS === "web") {
     return (
-      <DialogBody onClose={onClose} title={title}>
+      <DialogBody
+        contentStyle={contentStyle}
+        footer={footer}
+        onClose={onClose}
+        scrollable={scrollable}
+        title={title}
+      >
         {children}
       </DialogBody>
     );
@@ -89,7 +123,13 @@ export function Dialog({ children, onClose, title, visible }: DialogProps) {
       transparent
       visible
     >
-      <DialogBody onClose={onClose} title={title}>
+      <DialogBody
+        contentStyle={contentStyle}
+        footer={footer}
+        onClose={onClose}
+        scrollable={scrollable}
+        title={title}
+      >
         {children}
       </DialogBody>
     </Modal>

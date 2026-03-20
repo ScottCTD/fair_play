@@ -1,16 +1,14 @@
 /*
 CALLING SPEC:
   Expo Router tab layout for the signed-in app shell.
+  Always bottom tabs for a unified mobile-first experience.
 */
 
 import { Feather } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
-import { useColorScheme } from "react-native";
-
-import { useResponsiveLayout } from "@/features/shared/responsive";
+import { Platform, useColorScheme } from "react-native";
 
 export default function TabLayout() {
-  const { isDesktop } = useResponsiveLayout();
   const scheme = useColorScheme();
   const dark = scheme === "dark";
 
@@ -26,44 +24,21 @@ export default function TabLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        sceneStyle: {
-          backgroundColor: colors.background,
-        },
+        sceneStyle: { backgroundColor: colors.background },
         tabBarActiveTintColor: colors.brand,
         tabBarInactiveTintColor: colors.muted,
         tabBarLabelStyle: {
           fontFamily: "Inter_600SemiBold",
-          fontSize: 13,
+          fontSize: 12,
         },
-        tabBarPosition: isDesktop ? "left" : "bottom",
-        tabBarLabelPosition: isDesktop ? "beside-icon" : "below-icon",
-        tabBarVariant: isDesktop ? "material" : "uikit",
-        tabBarItemStyle: isDesktop
-          ? {
-              borderRadius: 16,
-              justifyContent: "center",
-              marginHorizontal: 12,
-              marginVertical: 4,
-              minHeight: 52,
-            }
-          : undefined,
-        tabBarStyle: isDesktop
-          ? {
-              backgroundColor: colors.surface,
-              borderRightColor: colors.border,
-              borderRightWidth: 1,
-              borderTopWidth: 0,
-              paddingTop: 20,
-              paddingBottom: 20,
-              width: 232,
-            }
-          : {
-              backgroundColor: colors.surface,
-              borderTopColor: colors.border,
-              alignSelf: "center",
-              maxWidth: 560,
-              width: "100%",
-            },
+        tabBarItemStyle: {
+          paddingVertical: 6,
+        },
+        tabBarStyle: {
+          backgroundColor: colors.surface,
+          borderTopColor: colors.border,
+          height: Platform.OS === "web" ? 64 : undefined,
+        },
       }}
     >
       <Tabs.Screen

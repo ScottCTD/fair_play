@@ -1,15 +1,16 @@
 # Fair Play
 
-Fair Play is an Expo app for running table-tennis round robins against one shared club record. The app now uses Supabase directly for auth, persistence, approvals, sessions, and Elo rankings. There is no custom backend server to run.
+Fair Play is an Expo app for running live multi-table table-tennis sessions against one shared club record. The app now uses Supabase directly for auth, persistence, sessions, and Elo rankings. There is no custom backend server to run.
 
 ## What It Does
 
-- Email/password sign-in with Supabase Auth
-- Admin-approved player claims after signup
+- Public live-session floor with no user login
+- Admin-only email/password sign-in with Supabase Auth
 - Global player roster and battle history
 - Global Elo ladder
-- Round-robin session creation for approved members
-- Match result entry that updates ratings immediately
+- Live multi-table session editing for anyone on the floor
+- Admin-only session creation and roster management
+- Tie/void-aware result entry with immediate Elo rebuilds
 - Read-cache fallback for rankings, players, and sessions when the network is unavailable
 
 ## Stack
@@ -40,7 +41,7 @@ npx expo start
 ```text
 frontend/
   app/                Expo Router routes
-  features/           Auth, players, rankings, sessions, admin screens
+  features/           Admin auth, players, rankings, sessions
   lib/                Supabase client and cache helpers
 supabase/
   migrations/         Schema, RLS/views, RPCs
@@ -59,6 +60,7 @@ That guide covers:
 - configuring auth for this prototype
 - applying migrations with the SQL editor or Supabase CLI
 - bootstrapping the first admin
+- exposing the live-session floor publicly
 - local Expo setup
 - EAS web deployment
 - EAS iOS/Android builds and submission

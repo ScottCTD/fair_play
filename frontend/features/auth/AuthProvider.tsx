@@ -8,11 +8,10 @@ CALLING SPEC:
     profile,
     isLoading,
     signIn(email, password),
-    signUp(email, password),
     signOut(),
-    refreshProfile(),
-    isAdmin,
-    canManageClub
+  refreshProfile(),
+  canManageClub,
+  isAdmin
   }
 
 Side effects:
@@ -33,11 +32,10 @@ type AuthContextValue = {
   profile: ProfileRow | null;
   isLoading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
-  isAdmin: boolean;
   canManageClub: boolean;
+  isAdmin: boolean;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -52,7 +50,7 @@ async function loadProfile(userId: string) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const { data, error } = await supabase
       .from("profiles")
-      .select("id, email, role, status, claimed_player_id, created_at, approved_at")
+      .select("id, email, display_name, role, created_at")
       .eq("id", userId)
       .single();
 
@@ -79,13 +77,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") {
         supabase.auth.startAutoRefresh();
+        if (session?.user.id) {
+          loadProfile(session.user.id)
+            .then((nextProfile) => setProfile(nextProfile))
+            .catch(() => {
+              /* ignore transient foreground refresh errors */
+            });
+        }
       } else {
         supabase.auth.stopAutoRefresh();
       }
     });
 
     return () => subscription.remove();
-  }, []);
+  }, [session?.user.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -144,16 +149,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       profile,
       isLoading,
       async signIn(email, password) {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) {
           throw error;
         }
-      },
-      async signUp(email, password) {
-        const { error } = await supabase.auth.signUp({ email, password });
-        if (error) {
-          throw error;
+
+        if (!data.session?.user.id) {
+          throw new Error("Admin session could not be created.");
         }
+
+        const nextProfile = await loadProfile(data.session.user.id);
+        if (nextProfile.role !== "admin") {
+          await supabase.auth.signOut();
+          throw new Error("Admin access only.");
+        }
+
+        setProfile(nextProfile);
       },
       async signOut() {
         const { error } = await supabase.auth.signOut();
@@ -171,8 +182,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const nextProfile = await loadProfile(session.user.id);
         setProfile(nextProfile);
       },
-      isAdmin: profile?.role === "admin" && profile.status === "approved",
-      canManageClub: profile?.status === "approved",
+      canManageClub: profile?.role === "admin",
+      isAdmin: profile?.role === "admin",
     }),
     [isLoading, profile, session]
   );

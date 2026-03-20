@@ -6,31 +6,36 @@ This directory contains the database-side source of truth for Fair Play.
 
 - `migrations/0001_schema.sql` creates the schemas, tables, helper functions, and triggers.
 - `migrations/0002_rls_views.sql` adds RLS policies, views, and read grants.
-- `migrations/0003_rpc.sql` adds the claim/session/match RPCs and execute grants.
+- `migrations/0003_rpc.sql` adds the original session/match RPCs and execute grants.
 - `migrations/0005_session_rounds.sql` adds `matches.round_number`, multi-round replay (same fixtures), `complete_session`, and extended session summary columns.
+- `migrations/0006_live_sessions.sql` removes player claims and adds live session tables, encounter history, suggestions, and rating rebuilds.
+- `migrations/0010_public_floor_access.sql` removes approval-era account state, opens live-session reads/writes to the public floor, and keeps admin-only RPCs for roster/destructive actions.
+- `migrations/0011_session_table_names.sql` adds editable per-session table names and an admin rename/reset RPC.
 - `bootstrap_admin.sql` upgrades the first profile to admin after the account exists in Supabase Auth.
-- `reset_match_data.sql` wipes sessions/matches and resets player rating stats (keeps auth, profiles, players, claim requests).
+- `reset_match_data.sql` wipes sessions and encounter history and resets player rating stats (keeps auth, profiles, and players).
 
 ## What This Migration Covers
 
 - Supabase Auth-backed `profiles`
-- Global `players` roster with claim state and Elo fields
-- `player_claim_requests` for approval-gated claiming and new-player requests
-- `sessions`, `session_players`, and `matches`
+- Global `players` roster and Elo fields
+- `sessions`, `session_players`, `session_pairings`, `session_encounters`, and `session_encounter_events`
 - Read models:
   - `rankings`
   - `player_history`
-  - `claim_requests_view`
   - `session_summaries_view`
   - `session_players_view`
-  - `session_matches_view`
+  - `session_tables_view`
+  - `session_completed_encounters_view`
 - RPCs for:
-  - `submit_claim_request`
-  - `approve_claim_request`
-  - `reject_claim_request`
+  - `create_player`
   - `create_session`
-  - `record_match_result`
+  - `list_session_suggestions`
+  - `start_session_encounter`
+  - `record_session_encounter`
+  - `correct_session_encounter`
+  - `rename_session_table`
   - `complete_session`
+  - `reset_session_history`
 
 ## Apply It
 
@@ -43,10 +48,10 @@ Use one of these paths:
 
 1. Sign up the first admin through Supabase Auth.
 2. Run `bootstrap_admin.sql` after replacing the placeholder email.
-3. Use that admin account to approve player claims and manage the roster.
+3. Use that admin account to manage the roster and create sessions while the public floor stays open.
 
 ## Expo Wiring Notes
 
 - Expo should talk to Supabase directly with the project URL and anon key.
-- Read queries should target `rankings`, `player_history`, `players`, `claim_requests_view`, and the session views.
+- Read queries should target `rankings`, `player_history`, `players`, and the live session views.
 - All writes should go through the RPCs in this folder, not direct table inserts.

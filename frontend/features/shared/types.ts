@@ -8,62 +8,49 @@ Shared contracts:
 */
 
 export type ProfileRole = "member" | "admin";
-export type ProfileStatus = "pending" | "approved" | "blocked";
-export type ClaimRequestStatus = "pending" | "approved" | "rejected";
 export type SessionStatus = "active" | "completed" | "cancelled";
-export type MatchOutcome = "player1_win" | "player2_win" | "void";
+export type EncounterOutcome = "player1_win" | "player2_win" | "tie" | "void";
 
 export type ProfileRow = {
   id: string;
   email: string;
+  display_name: string;
   role: ProfileRole;
-  status: ProfileStatus;
-  claimed_player_id: string | null;
   created_at: string;
-  approved_at: string | null;
 };
 
 export type RankingRow = {
   player_id: string;
   display_name: string;
-  claimed_by_user_id: string | null;
   rating: number;
   wins: number;
   losses: number;
+  ties: number;
   played: number;
 };
 
 export type PlayerRow = {
   id: string;
   display_name: string;
-  claimed_by_user_id: string | null;
   rating: number;
   status: "reserved" | "active" | "rejected" | "archived";
   created_at: string;
 };
 
 export type PlayerHistoryRow = {
-  match_id: string;
+  encounter_id: string;
   session_id: string;
   session_title: string;
   completed_at: string | null;
-  outcome: MatchOutcome;
+  outcome: EncounterOutcome;
+  result_label: "win" | "loss" | "tie" | "void";
   opponent_id: string;
   opponent_name: string;
+  target_wins: number;
+  max_games: number;
   rating_before: number | null;
   rating_after: number | null;
   rating_delta: number | null;
-};
-
-export type ClaimRequestRow = {
-  id: string;
-  requester_user_id: string;
-  requester_email: string;
-  existing_player_id: string | null;
-  existing_player_name: string | null;
-  proposed_player_name: string | null;
-  status: ClaimRequestStatus;
-  created_at: string;
 };
 
 export type SessionSummaryRow = {
@@ -72,32 +59,72 @@ export type SessionSummaryRow = {
   status: SessionStatus;
   created_at: string;
   completed_at: string | null;
+  table_count: number;
+  default_target_wins: number;
+  default_max_games: number;
   player_count: number;
-  total_matches: number;
-  resolved_matches: number;
-  current_round_number: number;
-  matches_per_round: number;
-  pending_match_count: number;
-  resolved_in_current_round: number;
+  unique_pair_count: number;
+  covered_pair_count: number;
+  active_table_count: number;
+  open_table_count: number;
+  completed_encounter_count: number;
 };
 
-export type SessionPlayerRow = {
+export type SessionRosterPlayerRow = {
   player_id: string;
+  seed_order: number;
   display_name: string;
   rating: number;
 };
 
-export type SessionMatchRow = {
-  id: string;
-  round_number: number;
-  sequence_number: number;
+export type SessionTableRow = {
+  session_id: string;
+  table_number: number;
+  table_name: string;
+  encounter_id: string | null;
+  pairing_id: string | null;
+  encounter_number: number | null;
+  player1_id: string | null;
+  player1_name: string | null;
+  player2_id: string | null;
+  player2_name: string | null;
+  target_wins: number | null;
+  max_games: number | null;
+  started_at: string | null;
+  started_by_user_id: string | null;
+  is_active: boolean;
+};
+
+export type SessionSuggestionRow = {
+  pairing_id: string;
   player1_id: string;
   player1_name: string;
   player2_id: string;
   player2_name: string;
-  outcome: MatchOutcome | null;
+  completed_count: number;
+  last_completed_at: string | null;
+  player1_last_active_at: string | null;
+  player2_last_active_at: string | null;
+  suggestion_rank: number;
+};
+
+export type SessionEncounterRow = {
+  id: string;
+  session_id: string;
+  pairing_id: string;
+  encounter_number: number;
+  table_number: number;
+  player1_id: string;
+  player1_name: string;
+  player2_id: string;
+  player2_name: string;
+  target_wins: number;
+  max_games: number;
+  outcome: EncounterOutcome;
   winner_player_id: string | null;
-  completed_at: string | null;
+  started_at: string;
+  completed_at: string;
+  recorded_by_user_id: string | null;
   player1_rating_before: number | null;
   player1_rating_after: number | null;
   player2_rating_before: number | null;
@@ -106,6 +133,8 @@ export type SessionMatchRow = {
 
 export type SessionDetail = {
   session: SessionSummaryRow;
-  players: SessionPlayerRow[];
-  matches: SessionMatchRow[];
+  players: SessionRosterPlayerRow[];
+  tables: SessionTableRow[];
+  suggestions: SessionSuggestionRow[];
+  completedEncounters: SessionEncounterRow[];
 };

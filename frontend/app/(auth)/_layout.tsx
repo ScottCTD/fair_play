@@ -8,13 +8,13 @@ import { Redirect, Stack } from "expo-router";
 import { useAuth } from "@/features/auth/AuthProvider";
 
 export default function AuthLayout() {
-  const { isLoading, session } = useAuth();
+  const { isAdmin, isLoading } = useAuth();
 
   if (isLoading) {
     return null;
   }
 
-  if (session) {
+  if (isAdmin) {
     return <Redirect href="/sessions" />;
   }
 

@@ -1,27 +1,18 @@
--- Reset all sessions, matches, and derived ranking stats.
+-- Reset all live sessions, encounter history, and derived ranking stats.
 --
 -- CALLING SPEC:
 --   Inputs: run in Supabase SQL editor (or psql) against the Fair Play database.
---   Outputs: empty sessions/matches graph; all players reset to default rating/stats.
---   Side effects: deletes every row in public.sessions (cascades session_players, matches);
---     updates every public.players row. Does not touch auth.users, public.profiles, or
---     public.player_claim_requests.
---
---   Optional: uncomment the TRUNCATE block below to also clear claim-request history.
+--   Outputs: empty sessions graph; all players reset to the canonical baseline used by
+--     rating rebuilds.
+--   Side effects: deletes every row in public.sessions (cascades session_players,
+--     session_pairings, session_encounters, and session_encounter_events), then rebuilds
+--     player rating/state from the now-empty encounter history. Does not touch auth.users,
+--     public.profiles, or the player roster itself.
 
 begin;
 
-delete from public.sessions;
+delete from public.sessions where true;
 
-update public.players
-set
-  current_rating = 1000.00,
-  played_count = 0,
-  wins_count = 0,
-  losses_count = 0,
-  last_match_at = null,
-  updated_at = now();
-
--- truncate public.player_claim_requests;
+select private.rebuild_player_ratings_from_encounters();
 
 commit;

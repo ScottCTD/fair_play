@@ -4,17 +4,16 @@ CALLING SPEC:
 
   <Badge variant="live">Live</Badge>
   <Badge variant="archived">Archived</Badge>
-  <Badge variant="pending">Pending</Badge>
   <Badge variant="muted">Void</Badge>
 
 Props:
-  variant: "live" | "archived" | "pending" | "muted" | "warning"  default "muted"
+  variant: "live" | "archived" | "muted" | "warning"  default "muted"
 */
 
 import React from "react";
 import { View, Text } from "@/tw";
 
-type BadgeVariant = "live" | "archived" | "pending" | "muted" | "warning" | "danger";
+type BadgeVariant = "live" | "archived" | "muted" | "warning" | "danger";
 
 type BadgeProps = {
   children: React.ReactNode;
@@ -29,10 +28,6 @@ const variantClasses: Record<BadgeVariant, { container: string; text: string }> 
   archived: {
     container: "bg-surface-raised",
     text: "text-text-muted",
-  },
-  pending: {
-    container: "bg-brand-soft",
-    text: "text-brand",
   },
   muted: {
     container: "bg-surface-raised",

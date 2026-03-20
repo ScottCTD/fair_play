@@ -12,11 +12,13 @@ Side effects:
     Safari (e.g. Private Browsing) blocks or throws on localStorage.
 */
 
-import "react-native-url-polyfill/auto";
-
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createClient, type SupportedStorage } from "@supabase/supabase-js";
 import { Platform } from "react-native";
+
+if (Platform.OS !== "web") {
+  require("react-native-url-polyfill/auto");
+}
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
