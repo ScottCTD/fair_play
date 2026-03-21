@@ -218,6 +218,8 @@ __marimo__/
 .playwright-cli
 .reference_implementation/
 node_modules/
+frontend/ios/
+frontend/android/
 .expo/
 dist/
 *.log

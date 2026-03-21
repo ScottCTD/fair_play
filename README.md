@@ -1,33 +1,97 @@
 # Fair Play
 
-Fair Play is an Expo app for running live multi-table table-tennis sessions against one shared club record. The app now uses Supabase directly for auth, persistence, sessions, and Elo rankings. There is no custom backend server to run.
+Fair Play is an Expo app for running live multi-table table-tennis sessions against one shared club record.
 
-## What It Does
+The app talks directly to Supabase for auth, persistence, scheduling state, and ratings. There is no custom backend server to deploy.
 
-- Public live-session floor with no user login
-- Admin-only email/password sign-in with Supabase Auth
-- Global player roster and battle history
-- Global Elo ladder
-- Live multi-table session editing for anyone on the floor
-- Admin-only session creation and roster management
-- Void-aware result entry with immediate Elo rebuilds
-- Read-cache fallback for rankings, players, and sessions when the network is unavailable
+![Fair Play session screen](docs/images/app-snapshot.png)
 
-## Stack
+## ✨ What It Includes
+
+- 🏓 Public live floor: sessions, rankings, roster, and player history are readable without signing in.
+- 🔐 Admin auth: email/password sign-in through Supabase Auth for privileged actions.
+- 👥 Global player roster: create and manage players once, then reuse them across sessions.
+- 📈 Global rankings: Elo ladder across all recorded club play.
+- 🧾 Player history: per-opponent encounter history with rating deltas.
+- 🏟️ Live sessions: create active sessions with a roster and multiple tables.
+- 🪑 Named tables: default labels such as `AC1` and `AC3`, plus per-session table renaming.
+- ➕ Roster controls: add active players to a live session, pause them, and resume them.
+- 🎯 Best-of formats: `BO1`, `BO3`, and `BO5`.
+- 🧩 Per-game result tracking: record each game winner inside a best-of encounter.
+- ✅ Automatic series completion: an encounter finishes as soon as someone reaches the required wins.
+- 🚫 Void handling: void a whole encounter without affecting ratings.
+- 🛠️ Result correction: reopen completed encounters and correct game-by-game winners.
+- 🧮 Encounter scorelines: completed encounters keep both the winner and the final game score.
+- ♻️ Immediate rating rebuilds: encounter corrections rebuild Elo from encounter history.
+- 📦 Offline-friendly reads: cached reads for rankings, players, and sessions when the network is unavailable.
+
+## 🧠 Scheduler Highlight
+
+Fair Play does not run a static bracket. It chooses the best set of pairings for the exact live floor state right now.
+
+The scheduler:
+
+- 🎯 maximizes how many open tables it can fill
+- ⚖️ prioritizes player game-balance before pair-repeat fairness
+- ⏳ uses real wait fairness after those higher-priority ties
+- 📉 can optionally prefer smaller Elo gaps
+- 🪑 assigns selected pairs back onto tables with continuity-aware table costs
+
+That behavior is specified in [docs/fair_pair_algorithm.md](docs/fair_pair_algorithm.md).
+
+## 🛠️ Stack
 
 - Expo SDK 55
-- Expo Router 5
+- Expo Router
 - React Query
-- Supabase Auth + Postgres + RLS + SQL RPCs
-- EAS for deployment
+- NativeWind / Tailwind CSS
+- Supabase Auth
+- Supabase Postgres, RLS, views, and SQL RPCs
+- Playwright for smoke coverage
+- EAS for web, iOS, and Android delivery
 
-## Local Setup
+## 🚀 Developer Quick Start
 
-1. Create a Supabase project.
-2. Apply the SQL files in `supabase/migrations/` in order.
-3. Bootstrap the first admin with `supabase/bootstrap_admin.sql`.
-4. Copy `frontend/.env.example` to `frontend/.env` and fill in the Supabase URL + publishable key.
-5. Run:
+### Prerequisites
+
+- Node.js and npm
+- A Supabase project
+- Expo tooling available through `npx`
+
+### 1. Configure Supabase
+
+Create a Supabase project, then apply the SQL in `supabase/migrations/`.
+
+If your local repo is linked to the project, you can push with:
+
+```bash
+npx supabase db push --linked
+```
+
+Then bootstrap the first admin from `supabase/bootstrap_admin.sql`.
+
+More detail lives in [docs/supabase_expo_setup.md](docs/supabase_expo_setup.md).
+
+### 2. Configure frontend env
+
+For local development, create `frontend/.env` with:
+
+```bash
+EXPO_PUBLIC_SUPABASE_URL=...
+EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=...
+```
+
+For production web exports and deploys, also set `frontend/.env.production` with the real production values if your deploy workflow runs `npx expo export` locally before `eas deploy`.
+
+Why: Expo inlines `EXPO_PUBLIC_*` values during `npx expo export`, and that export runs in production mode. If the right production values are only present later in EAS, the already-exported web bundle will still contain the wrong client endpoint.
+
+So the practical setup for this repo is:
+
+- `frontend/.env`: local development
+- `frontend/.env.production`: local production export / deploy
+- EAS production environment variables: keep production values in sync for EAS-managed jobs and visibility
+
+### 3. Install and run
 
 ```bash
 cd frontend
@@ -36,42 +100,80 @@ npm run typecheck
 npx expo start
 ```
 
-## Project Layout
+First local iPhone dev build on a physical device:
+
+```bash
+cd frontend
+npx expo install expo-dev-client
+npx expo prebuild --clean -p ios
+npx expo run:ios --device
+```
+
+Use the clean prebuild step for the first iOS device build so the generated native project matches the current Expo config before Xcode signing runs.
+
+## 🧪 Useful Commands
+
+From `frontend/`:
+
+```bash
+npm run start
+npm run ios
+npm run android
+npm run web
+npm run typecheck
+npm run test:e2e
+```
+
+Useful Supabase commands from the repo root:
+
+```bash
+npx supabase db push --linked
+```
+
+## 📁 Project Layout
 
 ```text
 frontend/
-  app/                Expo Router routes
-  features/           Admin auth, players, rankings, sessions
-  lib/                Supabase client and cache helpers
+  app/                      Expo Router routes
+  features/
+    auth/                   Admin auth flow
+    players/                Roster and player history
+    rankings/               Elo ladder
+    sessions/               Live floor, scheduler, tables, BO tracking
+  lib/                      Supabase client and cache helpers
+  e2e/                      Playwright smoke tests
 supabase/
-  migrations/         Schema, RLS/views, RPCs
-  bootstrap_admin.sql First-admin bootstrap script
+  migrations/               Database schema, views, RPCs
+  bootstrap_admin.sql       First-admin bootstrap
+  reset_match_data.sql      Reset sessions and ratings
 docs/
-  supabase_expo_setup.md
+  fair_pair_algorithm.md    Scheduler behavior
+  supabase_expo_setup.md    Setup and deployment guide
+  images/                   README assets
 ```
 
-## Provisioning And Deployment
+## 🏗️ How The App Is Structured
 
-Use the full step-by-step guide in [`docs/supabase_expo_setup.md`](docs/supabase_expo_setup.md).
+- The Expo app is the only application runtime.
+- Supabase is the system of record for auth, sessions, pairings, encounters, encounter games, rankings, and views.
+- Most writes go through SQL RPCs rather than direct table writes from the client.
+- Rankings and player stats are rebuilt from encounter history so corrections stay deterministic.
 
-That guide covers:
+## ✅ Testing
 
-- creating the hosted Supabase project
-- configuring auth for this prototype
-- applying migrations with the SQL editor or Supabase CLI
-- bootstrapping the first admin
-- exposing the live-session floor publicly
-- local Expo setup
-- EAS web deployment
-- EAS iOS/Android builds and submission
+- `npm run typecheck` checks the Expo codebase.
+- `npm run test:e2e` runs Playwright smoke coverage against the exported web app.
 
-## Updating A Deployment After Frontend Changes
+## 🌍 Deployment
 
-After you change the frontend code, you need to ship a new Expo build or deploy again. Expo does not automatically update an existing deployed artifact.
+Fair Play has two deployment surfaces:
 
-### Web
+- Supabase: hosted backend project plus schema migrations
+- Expo / EAS: web export and native builds
 
-Re-export the web bundle and deploy it again:
+For full deployment steps, use [docs/supabase_expo_setup.md](docs/supabase_expo_setup.md).
+
+Common web flow:
 
 ```bash
 cd frontend
@@ -79,11 +181,7 @@ npx expo export --platform web
 eas deploy --environment production
 ```
 
-If you changed any `EXPO_PUBLIC_` environment variable, you must re-export and redeploy. Those values are baked into the generated web bundle.
-
-### iOS and Android
-
-Create a new build after frontend changes:
+Common native flow:
 
 ```bash
 cd frontend
@@ -91,11 +189,17 @@ eas build --platform ios --profile production
 eas build --platform android --profile production
 ```
 
-Then submit the new build if you want it in TestFlight/App Store Connect or Google Play:
+Local physical-iPhone dev flow:
 
 ```bash
-eas submit --platform ios --latest
-eas submit --platform android --latest
+cd frontend
+npx expo install expo-dev-client
+npx expo prebuild --clean -p ios
+npx expo run:ios --device
 ```
 
-For internal testing only, you can use the `preview` or `development` profile instead of `production`.
+## 📝 Notes
+
+- Changing `EXPO_PUBLIC_` variables requires rebuilding or re-exporting the app.
+- The public floor is intentionally open for live session operation; admin sign-in is only required for privileged management actions.
+- The database-side source of truth is documented separately in [supabase/README.md](supabase/README.md).

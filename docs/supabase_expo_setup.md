@@ -55,12 +55,21 @@ That account will now be able to create sessions, manage the roster, and reset h
 
 ## 5. Configure the Expo app locally
 
-Create `frontend/.env` from `frontend/.env.example`:
+Create `frontend/.env` for local development:
 
 ```env
 EXPO_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
 EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-publishable-anon-key
 ```
+
+Also create `frontend/.env.production` for local production exports and deploys if you run `npx expo export` on your machine before deploying:
+
+```env
+EXPO_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
+EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-publishable-anon-key
+```
+
+This matters because Expo inlines `EXPO_PUBLIC_*` values at export/build time. If your production web deploy starts from a local `npx expo export --platform web`, the production bundle needs the real production values available during that export step.
 
 Install dependencies and start Expo:
 
@@ -104,7 +113,7 @@ Initialize EAS once inside `frontend/`:
 npx eas-cli@latest init
 ```
 
-Push the same Supabase values you use locally (see §5) to EAS production. From `frontend/`:
+Push the same production Supabase values you use in `frontend/.env.production` (see §5) to EAS production. From `frontend/`:
 
 ```bash
 npx eas-cli@latest env:push production --path .env
@@ -116,7 +125,7 @@ npx eas-cli@latest env:push production --path .env
 npx eas-cli@latest env:list production
 ```
 
-You should see `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Confirm the URL matches `frontend/.env` character-for-character. To inspect one name:
+You should see `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Confirm the URL matches `frontend/.env.production` character-for-character. To inspect one name:
 
 ```bash
 npx eas-cli@latest env:get production --variable-name EXPO_PUBLIC_SUPABASE_URL
@@ -136,9 +145,86 @@ npx eas-cli@latest deploy --environment production
 
 Use **`-c` (`--clear`)** so Metro does not reuse an old bundle where `EXPO_PUBLIC_*` was inlined—for example after **`npm run export:web:test`**, which sets `https://example.supabase.co` and a dummy key. If `rg 'example\\.supabase\\.co' dist` prints a match, your `.env` files can still be correct; clear the cache and export again.
 
+For this repo's local web deploy flow, treat `frontend/.env.production` as the source of truth for the exported production bundle.
+
 Important: Expo documents that `EXPO_PUBLIC_` variables are inlined when you export/build. If you change them later, rebuild and redeploy.
 
-## 9. Deploy Expo iOS and Android
+## 9. Install an iOS dev build on a physical iPhone
+
+Use this flow when you want to run the Expo app on your own iPhone during development without using a paid Apple Developer account.
+
+Important:
+
+- This path is local-only. It requires a Mac with Xcode installed.
+- Use `npx expo run:ios --device`, not `npx eas-cli@latest build --platform ios --profile development`, for this setup.
+- The repo currently does not list `expo-dev-client` in `frontend/package.json`, so install it before the first device build.
+
+### Prerequisites
+
+- a Mac with Xcode installed
+- your iPhone connected over USB
+- an Apple ID signed into Xcode
+- the iPhone set to trust the Mac
+- Developer Mode enabled on the iPhone for iOS 16+
+
+### First-time setup
+
+Inside `frontend/`:
+
+```bash
+npm install
+npx expo install expo-dev-client
+npm run typecheck
+```
+
+Open Xcode once and finish the normal first-time setup:
+
+1. Open `Xcode -> Settings -> Locations`.
+2. Set `Command Line Tools` to the current Xcode toolchain.
+3. Open `Xcode -> Settings -> Accounts`.
+4. Sign in with your Apple ID so Xcode can use your Personal Team for local device signing.
+
+### Build and install on the iPhone
+
+Inside `frontend/`:
+
+```bash
+npx expo run:ios --device
+```
+
+Expo will create the native iOS project if needed, build the app locally, sign it for development, install it on the connected iPhone, and start Metro.
+
+If signing fails the first time, open the generated Xcode project:
+
+```bash
+xed ios
+```
+
+Then in Xcode:
+
+1. Select the app target.
+2. Open `Signing & Capabilities`.
+3. Enable `Automatically manage signing`.
+4. Choose your Apple ID `Personal Team`.
+5. Select the connected iPhone as the run destination.
+6. Build once in Xcode, then rerun `npx expo run:ios --device`.
+
+### Daily workflow after the first install
+
+For normal JS and TS changes, do not rebuild the native app. Inside `frontend/`:
+
+```bash
+npx expo start
+```
+
+Re-run `npx expo run:ios --device` only when native code or native config changes, for example:
+
+- adding or removing native packages
+- changing iOS permissions
+- changing Expo config plugins
+- anything else that requires a new native binary
+
+## 10. Deploy Expo iOS and Android for production
 
 Inside `frontend/`:
 
@@ -156,17 +242,18 @@ npx eas-cli@latest submit --platform android --latest
 
 You will still need:
 
-- an Apple Developer account for iOS
+- a paid Apple Developer account for iOS production builds and App Store submission
 - a Google Play Console account for Android
 - store metadata, icons, screenshots, and signing credentials
 
-## 10. Production checklist
+## 11. Production checklist
 
 - Supabase project created
 - migrations applied
 - first admin bootstrapped
 - `EXPO_PUBLIC_SUPABASE_URL` set for local and production
 - `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` set for local and production
+- `npx expo install expo-dev-client` run before the first local iPhone dev build
 - `npx eas-cli@latest init` completed
 - a successful `npm run typecheck`
 - at least one successful `npx eas-cli@latest build`

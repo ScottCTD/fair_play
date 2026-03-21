@@ -14,7 +14,7 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.fairplay.app"
+      "bundleIdentifier": "com.scottcui.fairplay.dev"
     },
     "android": {
       "adaptiveIcon": {

@@ -9,6 +9,7 @@ It matches the live implementation:
 * always fills as many open tables as possible
 * prioritizes player game balance before pair-repeat fairness
 * optionally prefers similar-Elo pairings
+* uses the current global Elo snapshot at scheduler time
 * keeps table continuity separate from pair selection
 
 ---
@@ -41,6 +42,19 @@ For each session pair, track:
 * `last_completed_at`
 
 Only completed non-void wins count toward player-game and pair-repeat fairness.
+
+Elo has a different role:
+
+* Elo never overrides fairness priorities above it
+* Elo is only a later tie-breaker if `elo_aware_scheduling` is enabled
+* the scheduler reads each player's current global rating at the instant of the scheduling tick
+* in-progress encounters do not affect that rating snapshot
+* for `BO3` and `BO5`, ratings are rebuilt from per-game winners, but only after the encounter is completed or corrected
+
+So:
+
+* fairness counts are encounter-level for scheduling
+* Elo movement is game-level for completed best-of encounters
 
 ---
 
@@ -108,6 +122,12 @@ If `elo_aware_scheduling` is enabled for the session:
 
 If the flag is disabled, Elo is ignored completely.
 
+Important detail:
+
+* this uses the already-committed rating snapshot from completed encounter history
+* a live `BO3`/`BO5` that is currently 1-0 or 2-1 does not partially update scheduler Elo mid-series
+* once that encounter is completed, its game-by-game Elo effect is included in future scheduling ticks
+
 ## Priority 6: deterministic order
 
 If plans are still tied, compare canonical pairing ids.
@@ -157,3 +177,23 @@ SchedulerTick(session):
 # 7. One-sentence summary
 
 At every scheduling event, choose the maximum-size set of disjoint idle pairs that most improves player game balance, then minimizes pair overuse, then serves longer-waiting players, then optionally prefers similar Elo, and finally keeps players on their previous tables when possible.
+
+---
+
+# 8. Elo note for best-of encounters
+
+The live app now records `BO3` and `BO5` encounters game by game.
+
+That affects ratings like this:
+
+* `BO1`: one game winner, one Elo event
+* `BO3`: up to three recorded games, Elo rebuilt from each recorded game winner after the series is completed
+* `BO5`: up to five recorded games, Elo rebuilt from each recorded game winner after the series is completed
+* void encounters do not move Elo
+
+This does **not** change the scheduler priority order.
+
+It only changes:
+
+* the rating snapshot that future Elo-aware scheduling reads
+* the final rating delta of a completed best-of encounter
