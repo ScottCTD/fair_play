@@ -96,6 +96,7 @@ type SessionTable = {
   session_id: string;
   started_at: string | null;
   started_by_user_id: string | null;
+  table_name: string;
   table_number: number;
   target_wins: number | null;
 };
@@ -221,6 +222,12 @@ function makeSessionPlayer(
     status,
     wait_started_at: waitStartedAt,
   };
+}
+
+function defaultTableLabel(tableNumber: number) {
+  if (tableNumber === 1) return "AC1";
+  if (tableNumber === 2) return "AC3";
+  return `Table ${tableNumber}`;
 }
 
 function canonicalPairKey(leftPlayerId: string, rightPlayerId: string) {
@@ -897,6 +904,7 @@ function sessionTables(state: AppState, sessionId: string): SessionTable[] {
       session_id: sessionId,
       started_at: encounter?.started_at ?? null,
       started_by_user_id: encounter?.started_by_user_id ?? null,
+      table_name: defaultTableLabel(tableNumber),
       table_number: tableNumber,
       target_wins: encounter?.target_wins ?? null,
     };
@@ -1529,9 +1537,9 @@ test("public visitor lands on sessions and can run the floor", async ({ page }) 
   await expect(page.getByText("New session", { exact: true })).toHaveCount(0);
 
   await page.goto("/sessions/session-live");
-  await expect(page.getByText(/Use table 1/i).first()).toBeVisible();
-  await page.getByText(/Use table 1/i).first().click();
-  await expect(page.getByText("Table 1", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/Use AC1/i).first()).toBeVisible();
+  await page.getByText(/Use AC1/i).first().click();
+  await expect(page.getByText("AC1", { exact: true }).first()).toBeVisible();
   await expect(page.getByText(/Expected Next/i)).toBeVisible();
   await page.getByText("Void", { exact: true }).click();
   await expect(page.getByText("Void", { exact: true }).first()).toBeVisible();
@@ -2001,10 +2009,7 @@ test("expected next by table matches the next suggestion after that table finish
     })),
     eloAwareScheduling: state.sessions.find((entry) => entry.id === sessionId)?.elo_aware_scheduling ?? false,
     players: state.sessionPlayersBySession.get(sessionId) ?? [],
-    tables: sessionTables(state, sessionId).map((table) => ({
-      ...table,
-      table_name: "",
-    })),
+    tables: sessionTables(state, sessionId),
   });
   const forecast = forecastByTable.find((entry) => entry.tableNumber === 1)?.suggestion;
 

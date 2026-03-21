@@ -17,6 +17,7 @@ Props:
   visible:   boolean
   onClose:   () => void
   title:     string
+  headerAction?: React.ReactNode
   children:  React.ReactNode
 */
 
@@ -36,6 +37,7 @@ type DialogProps = {
   children: React.ReactNode;
   contentStyle?: ViewStyle;
   footer?: React.ReactNode;
+  headerAction?: React.ReactNode;
   onClose: () => void;
   scrollable?: boolean;
   title: string;
@@ -51,6 +53,7 @@ function DialogBody({
   children,
   contentStyle,
   footer,
+  headerAction,
   onClose,
   scrollable = true,
   title,
@@ -79,7 +82,10 @@ function DialogBody({
           ]}
         >
           <View className="min-h-0 p-5 gap-4" style={{ flexShrink: 1 }}>
-            <Text className="text-text font-bold text-xl">{title}</Text>
+            <View className="flex-row items-center justify-between gap-3">
+              <Text className="text-text font-bold text-xl flex-1">{title}</Text>
+              {headerAction ? <View>{headerAction}</View> : null}
+            </View>
             {scrollable ? (
               <ScrollView
                 showsVerticalScrollIndicator={false}
@@ -99,7 +105,7 @@ function DialogBody({
   );
 }
 
-export function Dialog({ children, contentStyle, footer, onClose, scrollable, title, visible }: DialogProps) {
+export function Dialog({ children, contentStyle, footer, headerAction, onClose, scrollable, title, visible }: DialogProps) {
   if (!visible) return null;
 
   if (Platform.OS === "web") {
@@ -107,6 +113,7 @@ export function Dialog({ children, contentStyle, footer, onClose, scrollable, ti
       <DialogBody
         contentStyle={contentStyle}
         footer={footer}
+        headerAction={headerAction}
         onClose={onClose}
         scrollable={scrollable}
         title={title}
@@ -126,6 +133,7 @@ export function Dialog({ children, contentStyle, footer, onClose, scrollable, ti
       <DialogBody
         contentStyle={contentStyle}
         footer={footer}
+        headerAction={headerAction}
         onClose={onClose}
         scrollable={scrollable}
         title={title}

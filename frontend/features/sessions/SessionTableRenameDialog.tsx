@@ -19,16 +19,9 @@ import React, { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
+import { currentTableLabel, defaultTableLabel } from "@/features/sessions/session-table-labels";
 import { View, Text } from "@/tw";
 import type { SessionTableRow } from "@/features/shared/types";
-
-function defaultTableLabel(tableNumber: number) {
-  return `Table ${tableNumber}`;
-}
-
-function currentTableLabel(tableName: string | null | undefined, tableNumber: number) {
-  return tableName?.trim() || defaultTableLabel(tableNumber);
-}
 
 export function SessionTableRenameDialog({
   isSubmitting,
@@ -67,7 +60,7 @@ export function SessionTableRenameDialog({
         placeholder={defaultLabel}
       />
       <Text className="text-text-muted text-xs">
-        Give this table a custom label for the current session, or reset it back to the default numbering.
+        Give this table a custom label for the current session, or reset it back to the default label.
       </Text>
       <View className="flex-row gap-3 pt-1">
         <Button variant="secondary" fullWidth onPress={onClose}>

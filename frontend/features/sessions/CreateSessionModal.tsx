@@ -12,7 +12,7 @@ CALLING SPEC:
 
 UI behavior:
   - Session title input.
-  - Table-count input.
+  - Table-count chooser.
   - Default format preset selector.
   - Scrollable player checklist (3+ required).
 */
@@ -32,6 +32,8 @@ const FORMAT_OPTIONS = [
   { label: "BO3", targetWins: 2, maxGames: 3 },
   { label: "BO5", targetWins: 3, maxGames: 5 },
 ] as const;
+
+const TABLE_COUNT_OPTIONS = [1, 2, 3, 4, 5] as const;
 
 function defaultSessionTitle() {
   const now = new Date();
@@ -59,25 +61,23 @@ type Props = {
 export function CreateSessionModal({ isSubmitting, onClose, onSubmit, players, visible }: Props) {
   const [title, setTitle] = useState(defaultSessionTitle);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [tableCountText, setTableCountText] = useState("1");
+  const [tableCount, setTableCount] = useState<(typeof TABLE_COUNT_OPTIONS)[number]>(1);
   const [selectedFormatLabel, setSelectedFormatLabel] = useState<(typeof FORMAT_OPTIONS)[number]["label"]>("BO1");
   const [eloAwareScheduling, setEloAwareScheduling] = useState(false);
 
   const trimmedTitle = title.trim();
-  const tableCount = Number.parseInt(tableCountText, 10);
   const selectedFormat = useMemo(
     () => FORMAT_OPTIONS.find((option) => option.label === selectedFormatLabel) ?? FORMAT_OPTIONS[0],
     [selectedFormatLabel]
   );
   const hasValidRoster = selectedIds.length >= 3;
-  const hasValidTables = Number.isInteger(tableCount) && tableCount >= 1;
-  const canSubmit = !isSubmitting && trimmedTitle.length > 0 && hasValidRoster && hasValidTables;
+  const canSubmit = !isSubmitting && trimmedTitle.length > 0 && hasValidRoster;
 
   useEffect(() => {
     if (!visible) {
       setTitle(defaultSessionTitle());
       setSelectedIds([]);
-      setTableCountText("1");
+      setTableCount(1);
       setSelectedFormatLabel("BO1");
       setEloAwareScheduling(false);
     }
@@ -92,27 +92,21 @@ export function CreateSessionModal({ isSubmitting, onClose, onSubmit, players, v
   const hint =
     trimmedTitle.length === 0
       ? "Enter a session title."
-      : !hasValidTables
-        ? "Enter a valid table count."
-          : !hasValidRoster
-            ? "Select at least 3 players."
-            : `Ready with ${selectedIds.length} players, ${tableCount} table(s), ${formatSeriesFormat(selectedFormat.targetWins, selectedFormat.maxGames)} default, Elo-aware ${eloAwareScheduling ? "on" : "off"}.`;
+      : !hasValidRoster
+        ? "Select at least 3 players."
+        : `Ready with ${selectedIds.length} players, ${tableCount} table(s), ${formatSeriesFormat(selectedFormat.targetWins, selectedFormat.maxGames)} default, Elo-aware ${eloAwareScheduling ? "on" : "off"}.`;
 
   return (
     <Dialog
       visible={visible}
       onClose={onClose}
       title="New live session"
-      contentStyle={{ maxHeight: "96%" }}
-      footer={
-        <View className="flex-row gap-3">
-          <Button variant="secondary" fullWidth onPress={onClose}>
-            Cancel
-          </Button>
+      contentStyle={{ maxHeight: "92%" }}
+      headerAction={
           <Button
+            size="sm"
             disabled={!canSubmit}
             loading={isSubmitting}
-            fullWidth
             onPress={() =>
               canSubmit &&
               onSubmit({
@@ -127,7 +121,6 @@ export function CreateSessionModal({ isSubmitting, onClose, onSubmit, players, v
           >
             Create
           </Button>
-        </View>
       }
     >
       <Input
@@ -137,19 +130,36 @@ export function CreateSessionModal({ isSubmitting, onClose, onSubmit, players, v
         placeholder="YYYY-MM-DD"
       />
 
-      <Input
-        label="Table count"
-        value={tableCountText}
-        onChangeText={setTableCountText}
-        keyboardType="number-pad"
-        placeholder="1"
-      />
+      <View className="gap-1.5">
+        <Text className="text-text-muted text-xs font-semibold uppercase tracking-wide">
+          Table count
+        </Text>
+        <View className="flex-row flex-wrap gap-1.5">
+          {TABLE_COUNT_OPTIONS.map((option) => {
+            const selected = option === tableCount;
+            return (
+              <Pressable
+                key={option}
+                onPress={() => setTableCount(option)}
+                className={[
+                  "min-w-10 px-3 py-1.5 rounded-xl border items-center",
+                  selected ? "bg-brand-soft border-brand" : "bg-surface border-border",
+                ].join(" ")}
+              >
+                <Text className={selected ? "text-brand font-bold text-sm" : "text-text-secondary font-semibold text-sm"}>
+                  {option}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
 
-      <View className="gap-2">
+      <View className="gap-1.5">
         <Text className="text-text-muted text-xs font-semibold uppercase tracking-wide">
           Default format
         </Text>
-        <View className="flex-row flex-wrap gap-2">
+        <View className="flex-row flex-wrap gap-1.5">
           {FORMAT_OPTIONS.map((option) => {
             const selected = option.label === selectedFormatLabel;
             return (
@@ -157,7 +167,7 @@ export function CreateSessionModal({ isSubmitting, onClose, onSubmit, players, v
                 key={option.label}
                 onPress={() => setSelectedFormatLabel(option.label)}
                 className={[
-                  "px-3 py-2 rounded-xl border",
+                  "px-3 py-1.5 rounded-xl border",
                   selected ? "bg-brand-soft border-brand" : "bg-surface border-border",
                 ].join(" ")}
               >
@@ -170,11 +180,11 @@ export function CreateSessionModal({ isSubmitting, onClose, onSubmit, players, v
         </View>
       </View>
 
-      <View className="gap-2">
+      <View className="gap-1.5">
         <Text className="text-text-muted text-xs font-semibold uppercase tracking-wide">
           Scheduling
         </Text>
-        <View className="bg-surface border border-border rounded-2xl p-3 flex-row items-center justify-between gap-3">
+        <View className="bg-surface border border-border rounded-2xl px-3 py-2.5 flex-row items-center justify-between gap-3">
           <View className="flex-1 gap-0.5">
             <Text className="text-text font-semibold text-sm">Elo-aware pairing</Text>
             <Text className="text-text-muted text-xs">
@@ -184,7 +194,7 @@ export function CreateSessionModal({ isSubmitting, onClose, onSubmit, players, v
           <Pressable
             onPress={() => setEloAwareScheduling((current) => !current)}
             className={[
-              "px-3 py-2 rounded-xl border",
+              "px-3 py-1.5 rounded-xl border",
               eloAwareScheduling ? "bg-brand-soft border-brand" : "bg-surface-raised border-border",
             ].join(" ")}
           >
@@ -195,13 +205,13 @@ export function CreateSessionModal({ isSubmitting, onClose, onSubmit, players, v
         </View>
       </View>
 
-      <View className="gap-2">
-        <Text className="text-text-muted text-xs font-semibold uppercase tracking-wide mt-1">
+      <View className="gap-1.5">
+        <Text className="text-text-muted text-xs font-semibold uppercase tracking-wide">
           Select players ({selectedIds.length})
         </Text>
 
         <ScrollView
-          style={{ maxHeight: 280 }}
+          style={{ maxHeight: 220 }}
           contentContainerStyle={{ paddingBottom: 4 }}
           nestedScrollEnabled
           showsVerticalScrollIndicator={false}
@@ -218,7 +228,7 @@ export function CreateSessionModal({ isSubmitting, onClose, onSubmit, players, v
                   key={player.id}
                   onPress={() => togglePlayer(player.id)}
                   className={[
-                    "flex-row items-center gap-3 p-3 rounded-xl mb-2 border",
+                    "flex-row items-center gap-3 px-3 py-2.5 rounded-xl mb-2 border",
                     selected ? "bg-brand-soft border-brand" : "bg-surface border-border",
                   ].join(" ")}
                 >

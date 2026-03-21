@@ -25,6 +25,7 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { listPlayers } from "@/features/players/player-service";
 import { SessionRosterEditor } from "@/features/sessions/SessionRosterEditor";
 import { SessionTableRenameDialog } from "@/features/sessions/SessionTableRenameDialog";
+import { currentTableLabel, defaultTableLabel } from "@/features/sessions/session-table-labels";
 import {
   addSessionPlayer,
   completeSession,
@@ -70,14 +71,6 @@ function confirmArchiveSession(onConfirm: () => void) {
     { text: "Cancel", style: "cancel" },
     { text: "End session", style: "destructive", onPress: onConfirm },
   ]);
-}
-
-function defaultTableLabel(tableNumber: number) {
-  return `Table ${tableNumber}`;
-}
-
-function currentTableLabel(tableName: string | null | undefined, tableNumber: number) {
-  return tableName?.trim() || defaultTableLabel(tableNumber);
 }
 
 function FormatButtons({
