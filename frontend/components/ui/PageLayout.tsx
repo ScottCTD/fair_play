@@ -27,6 +27,7 @@ Props (PageScroll):
 import React from "react";
 import { ScrollView as RNScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ThemeToggleButton } from "@/components/ui/ThemeToggleButton";
 import { View, Text, type ScrollViewProps } from "@/tw";
 
 export function PageLayout({ children }: { children: React.ReactNode }) {
@@ -57,7 +58,10 @@ export function PageHeader({ action, backButton, subtitle, title }: PageHeaderPr
             <Text className="text-text-secondary text-sm">{subtitle}</Text>
           )}
         </View>
-        {action}
+        <View className="flex-row items-center gap-2 shrink-0">
+          <ThemeToggleButton />
+          {action}
+        </View>
       </View>
     </View>
   );

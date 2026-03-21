@@ -44,6 +44,8 @@ type SessionPlayer = {
   player_id: string;
   rating: number;
   seed_order: number;
+  status: "present" | "paused";
+  wait_started_at: string;
 };
 
 type SessionPairing = {
@@ -132,6 +134,7 @@ type AppState = {
   adminProfile: Profile;
   nextEncounterNumber: number;
   nextSessionNumber: number;
+  nextTimelineStep: number;
   pairingsBySession: Map<string, SessionPairing[]>;
   players: Player[];
   sessions: Session[];
@@ -199,6 +202,143 @@ function makeSession(
     table_count: tableCount,
     title,
   };
+}
+
+function makeSessionPlayer(
+  playerId: string,
+  displayName: string,
+  rating: number,
+  seedOrder: number,
+  waitStartedAt: string,
+  status: "present" | "paused" = "present"
+): SessionPlayer {
+  return {
+    display_name: displayName,
+    player_id: playerId,
+    rating,
+    seed_order: seedOrder,
+    status,
+    wait_started_at: waitStartedAt,
+  };
+}
+
+function canonicalPairKey(leftPlayerId: string, rightPlayerId: string) {
+  return [leftPlayerId, rightPlayerId].sort().join("::");
+}
+
+function nextMockTimestamp(state: AppState) {
+  const baseTime = Date.parse("2026-03-20T20:00:00Z");
+  const timestamp = new Date(baseTime + state.nextTimelineStep * 60_000).toISOString();
+  state.nextTimelineStep += 1;
+  return timestamp;
+}
+
+function sessionRosterPlayers(state: AppState, sessionId: string) {
+  return state.sessionPlayersBySession.get(sessionId) ?? [];
+}
+
+function sessionHasActiveEncounterForPlayer(state: AppState, sessionId: string, playerId: string) {
+  return activeEncounters(state, sessionId).some(
+    (encounter) => encounter.player1_id === playerId || encounter.player2_id === playerId
+  );
+}
+
+function addPairingsForSessionPlayer(state: AppState, sessionId: string, playerId: string) {
+  const sessionPlayers = sessionRosterPlayers(state, sessionId);
+  const pairings = state.pairingsBySession.get(sessionId) ?? [];
+  const nextPairings = [...pairings];
+
+  for (const otherPlayer of sessionPlayers) {
+    if (otherPlayer.player_id === playerId) {
+      continue;
+    }
+    const pairKey = canonicalPairKey(playerId, otherPlayer.player_id);
+    if (nextPairings.some((pairing) => canonicalPairKey(pairing.player1_id, pairing.player2_id) === pairKey)) {
+      continue;
+    }
+    const [player1Id, player2Id] = [playerId, otherPlayer.player_id].sort();
+    nextPairings.push({
+      completed_count: 0,
+      id: `pair-${sessionId}-${nextPairings.length + 1}`,
+      last_completed_at: null,
+      player1_id: player1Id,
+      player2_id: player2Id,
+      session_id: sessionId,
+    });
+  }
+
+  state.pairingsBySession.set(sessionId, nextPairings);
+}
+
+function addSessionPlayerToState(state: AppState, sessionId: string, playerId: string) {
+  const session = state.sessions.find((entry) => entry.id === sessionId);
+  if (!session) {
+    return { error: "session not found" as const, player: null };
+  }
+  if (session.status === "completed") {
+    return { error: "session is completed" as const, player: null };
+  }
+
+  const player = state.players.find((entry) => entry.id === playerId);
+  if (!player) {
+    return { error: "player not found" as const, player: null };
+  }
+
+  const roster = sessionRosterPlayers(state, sessionId);
+  if (roster.some((entry) => entry.player_id === playerId)) {
+    return { error: "player already in session", player: null };
+  }
+
+  const sessionPlayer = makeSessionPlayer(
+    player.id,
+    player.display_name,
+    player.current_rating,
+    roster.length + 1,
+    nextMockTimestamp(state)
+  );
+
+  state.sessionPlayersBySession.set(sessionId, [...roster, sessionPlayer]);
+  addPairingsForSessionPlayer(state, sessionId, playerId);
+  rebuildAllDerivedState(state);
+
+  return { error: null, player: sessionPlayer };
+}
+
+function setSessionPlayerStatusInState(
+  state: AppState,
+  sessionId: string,
+  playerId: string,
+  status: "present" | "paused"
+) {
+  const session = state.sessions.find((entry) => entry.id === sessionId);
+  if (!session) {
+    return { error: "session not found", player: null };
+  }
+  if (session.status === "completed") {
+    return { error: "session is completed", player: null };
+  }
+
+  const roster = sessionRosterPlayers(state, sessionId);
+  const player = roster.find((entry) => entry.player_id === playerId);
+  if (!player) {
+    return { error: "player not found", player: null };
+  }
+
+  if (player.status === status) {
+    return { error: null, player };
+  }
+
+  if (sessionHasActiveEncounterForPlayer(state, sessionId, playerId)) {
+    return { error: "player has active encounter", player: null };
+  }
+
+  player.status = status;
+  if (status === "present") {
+    player.wait_started_at = nextMockTimestamp(state);
+  }
+  rebuildAllDerivedState(state);
+
+  return { error: null, player };
 }
 
 function makePairings(sessionId: string, playerIds: string[]) {
@@ -354,12 +494,13 @@ function sessionOpenTableNumbers(state: AppState, sessionId: string) {
 }
 
 function playerReadySinceById(state: AppState, sessionId: string) {
-  const session = state.sessions.find((entry) => entry.id === sessionId);
-  const fallback = session?.created_at ?? "2026-03-01T00:00:00Z";
   const readySince = new Map<string, string>();
 
   for (const player of state.sessionPlayersBySession.get(sessionId) ?? []) {
-    readySince.set(player.player_id, fallback);
+    if (player.status !== "present") {
+      continue;
+    }
+    readySince.set(player.player_id, player.wait_started_at);
   }
 
   for (const encounter of state.sessionEncountersBySession.get(sessionId) ?? []) {
@@ -437,6 +578,11 @@ function buildSchedulerPairCandidates(state: AppState, sessionId: string): Sched
   }
 
   const pairings = state.pairingsBySession.get(sessionId) ?? [];
+  const presentPlayers = new Set(
+    (state.sessionPlayersBySession.get(sessionId) ?? [])
+      .filter((player) => player.status === "present")
+      .map((player) => player.player_id)
+  );
   const activePlayers = new Set(activeEncounters(state, sessionId).flatMap((encounter) => [encounter.player1_id, encounter.player2_id]));
   const playerActivity = currentPlayerActivity(state, sessionId);
   const playerReadySince = playerReadySinceById(state, sessionId);
@@ -444,6 +590,7 @@ function buildSchedulerPairCandidates(state: AppState, sessionId: string): Sched
   const playerLastTable = playerLastTableById(state, sessionId);
 
   return pairings
+    .filter((pairing) => presentPlayers.has(pairing.player1_id) && presentPlayers.has(pairing.player2_id))
     .filter((pairing) => !activePlayers.has(pairing.player1_id) && !activePlayers.has(pairing.player2_id))
     .map((pairing) => {
       const left = state.players.find((player) => player.id === pairing.player1_id);
@@ -867,6 +1014,7 @@ function makeInitialState(adminProfile: Profile = makeAdminProfile()): AppState 
     adminProfile,
     nextEncounterNumber: 2,
     nextSessionNumber: 2,
+    nextTimelineStep: 0,
     pairingsBySession: new Map([
       [liveSession.id, livePairings],
       [archivedSession.id, archivedPairings],
@@ -881,18 +1029,18 @@ function makeInitialState(adminProfile: Profile = makeAdminProfile()): AppState 
       [
         liveSession.id,
         [
-          { display_name: "Leo", player_id: "player-leo", rating: 1288, seed_order: 1 },
-          { display_name: "Mia", player_id: "player-mia", rating: 1241, seed_order: 2 },
-          { display_name: "Noah", player_id: "player-noah", rating: 1180, seed_order: 3 },
+          makeSessionPlayer("player-leo", "Leo", 1288, 1, "2026-03-19T19:00:00Z"),
+          makeSessionPlayer("player-mia", "Mia", 1241, 2, "2026-03-19T19:00:00Z"),
+          makeSessionPlayer("player-noah", "Noah", 1180, 3, "2026-03-19T19:00:00Z"),
         ],
       ],
       [
         archivedSession.id,
         [
-          { display_name: "Leo", player_id: "player-leo", rating: 1288, seed_order: 1 },
-          { display_name: "Mia", player_id: "player-mia", rating: 1241, seed_order: 2 },
-          { display_name: "Noah", player_id: "player-noah", rating: 1180, seed_order: 3 },
-          { display_name: "Zoe", player_id: "player-zoe", rating: 1124, seed_order: 4 },
+          makeSessionPlayer("player-leo", "Leo", 1288, 1, "2026-03-12T19:00:00Z"),
+          makeSessionPlayer("player-mia", "Mia", 1241, 2, "2026-03-12T19:00:00Z"),
+          makeSessionPlayer("player-noah", "Noah", 1180, 3, "2026-03-12T19:00:00Z"),
+          makeSessionPlayer("player-zoe", "Zoe", 1124, 4, "2026-03-12T19:00:00Z"),
         ],
       ],
     ]),
@@ -923,6 +1071,7 @@ function makeSchedulerState({
     adminProfile,
     nextEncounterNumber: 1,
     nextSessionNumber: 1,
+    nextTimelineStep: 0,
     pairingsBySession: new Map([[session.id, makePairings(session.id, players.map((player) => player.id))]]),
     players,
     sessions: [session],
@@ -935,6 +1084,8 @@ function makeSchedulerState({
           player_id: player.id,
           rating: player.current_rating,
           seed_order: index + 1,
+          status: "present",
+          wait_started_at: createdAt,
         })),
       ],
     ]),
@@ -967,6 +1118,19 @@ async function signInAsAdmin(page: Page, adminProfile: Profile) {
   await page.getByPlaceholder("Admin password").fill("password");
   await page.getByText("Admin sign in", { exact: true }).click();
   await page.waitForURL("**/sessions");
+}
+
+async function callMockRpc(page: Page, rpcName: string, body: Record<string, unknown>) {
+  return page.evaluate(
+    async ({ rpcName, body }) => {
+      const response = await fetch(`https://mock.supabase.co/rest/v1/rpc/${rpcName}`, {
+        body: JSON.stringify(body),
+        method: "POST",
+      });
+      return response.json();
+    },
+    { body, rpcName }
+  );
 }
 
 async function mockClubApi(page: Page, adminProfile: Profile = makeAdminProfile()) {
@@ -1120,12 +1284,64 @@ async function mockClubApi(page: Page, adminProfile: Profile = makeAdminProfile(
           player_id: player.id,
           rating: player.current_rating,
           seed_order: index + 1,
+          status: "present",
+          wait_started_at: "2026-03-20T20:00:00Z",
         }))
       );
       state.pairingsBySession.set(nextId, makePairings(nextId, selectedPlayers.map((player) => player.id)));
       state.sessionEncountersBySession.set(nextId, []);
       rebuildAllDerivedState(state);
       await fulfillJson(route, { session_id: nextId, status: "active", title: session.title });
+      return;
+    }
+
+    if (url.pathname === "/rest/v1/rpc/add_session_player") {
+      const body = request.postDataJSON() as {
+        p_player_id?: string;
+        p_session_id: string;
+      };
+      const result = addSessionPlayerToState(state, body.p_session_id, body.p_player_id ?? "");
+      if (result.error) {
+        await fulfillJson(route, { error: result.error });
+        return;
+      }
+      await fulfillJson(route, {
+        display_name: result.player?.display_name,
+        player_id: result.player?.player_id,
+        rating: result.player?.rating,
+        seed_order: result.player?.seed_order,
+        session_id: body.p_session_id,
+        status: result.player?.status,
+        wait_started_at: result.player?.wait_started_at,
+      });
+      return;
+    }
+
+    if (url.pathname === "/rest/v1/rpc/set_session_player_status") {
+      const body = request.postDataJSON() as {
+        p_player_id?: string;
+        p_session_id: string;
+        p_status: "present" | "paused";
+      };
+      const result = setSessionPlayerStatusInState(
+        state,
+        body.p_session_id,
+        body.p_player_id ?? "",
+        body.p_status
+      );
+      if (result.error) {
+        await fulfillJson(route, { error: result.error });
+        return;
+      }
+      await fulfillJson(route, {
+        display_name: result.player?.display_name,
+        player_id: result.player?.player_id,
+        rating: result.player?.rating,
+        seed_order: result.player?.seed_order,
+        session_id: body.p_session_id,
+        status: result.player?.status,
+        wait_started_at: result.player?.wait_started_at,
+      });
       return;
     }
 
@@ -1251,6 +1467,7 @@ async function mockClubApi(page: Page, adminProfile: Profile = makeAdminProfile(
       state.pairingsBySession = new Map();
       state.sessionEncountersBySession = new Map();
       state.sessionPlayersBySession = new Map();
+      state.nextTimelineStep = 0;
       rebuildAllDerivedState(state);
       await fulfillJson(route, { deleted_session_count: 2, status: "reset" });
       return;
@@ -1347,6 +1564,117 @@ test("scheduler uses wait fairness before game-count and recency ties", async ()
   const suggestions = listSessionSuggestions(state, sessionId);
 
   expect(suggestions[0]?.pairing_id).toBe(findPairing(pairings, ava, ben).id);
+});
+
+test("scheduler uses wait_started_at as the baseline for late joins and resumed players", async () => {
+  const state = makeSchedulerState({
+    playerNames: ["Ava", "Ben", "Cora", "Drew"],
+    sessionId: "wait-baseline",
+    tableCount: 1,
+  });
+  const sessionId = "wait-baseline";
+  const pairings = state.pairingsBySession.get(sessionId) ?? [];
+  const [ava, ben, cora, drew] = state.players.map((player) => player.id);
+
+  const roster = state.sessionPlayersBySession.get(sessionId) ?? [];
+  roster[0]!.wait_started_at = "2026-03-19T19:00:00Z";
+  roster[1]!.wait_started_at = "2026-03-19T19:00:00Z";
+  roster[2]!.wait_started_at = "2026-03-19T19:05:00Z";
+  roster[3]!.wait_started_at = "2026-03-19T19:05:00Z";
+
+  for (const pairing of pairings) {
+    if (pairing.id === findPairing(pairings, ava, ben).id || pairing.id === findPairing(pairings, cora, drew).id) {
+      continue;
+    }
+    pairing.completed_count = 1;
+  }
+
+  const avaBenPairing = findPairing(pairings, ava, ben);
+  const coraDrewPairing = findPairing(pairings, cora, drew);
+
+  expect(listSessionSuggestions(state, sessionId)[0]?.pairing_id).toBe(avaBenPairing.id);
+
+  const beforeResumeCandidates = buildSchedulerPairCandidates(state, sessionId);
+  expect(beforeResumeCandidates.find((candidate) => candidate.pairing_id === avaBenPairing.id)?.wait_anchor_ms).toBe(
+    Date.parse("2026-03-19T19:00:00Z")
+  );
+  expect(beforeResumeCandidates.find((candidate) => candidate.pairing_id === coraDrewPairing.id)?.wait_anchor_ms).toBe(
+    Date.parse("2026-03-19T19:05:00Z")
+  );
+
+  const pauseResult = setSessionPlayerStatusInState(state, sessionId, ava, "paused");
+  expect(pauseResult.error).toBeNull();
+  const resumeResult = setSessionPlayerStatusInState(state, sessionId, ava, "present");
+  expect(resumeResult.error).toBeNull();
+  expect(resumeResult.player?.wait_started_at).toBe("2026-03-20T20:00:00.000Z");
+
+  const afterResumeCandidates = buildSchedulerPairCandidates(state, sessionId);
+  expect(afterResumeCandidates.find((candidate) => candidate.pairing_id === avaBenPairing.id)?.wait_anchor_ms).toBe(
+    Date.parse("2026-03-20T20:00:00Z")
+  );
+  expect(afterResumeCandidates.find((candidate) => candidate.pairing_id === coraDrewPairing.id)?.wait_anchor_ms).toBe(
+    Date.parse("2026-03-19T19:05:00Z")
+  );
+  expect(listSessionSuggestions(state, sessionId)[0]?.pairing_id).not.toBe(avaBenPairing.id);
+});
+
+test("mock roster edits enforce duplicate, completed-session, and active-encounter guards", async () => {
+  const state = makeSchedulerState({
+    playerNames: ["Ava", "Ben", "Cora"],
+    sessionId: "roster-guards",
+    tableCount: 1,
+  });
+  const sessionId = "roster-guards";
+  const [ava, ben] = state.players.map((player) => player.id);
+
+  state.players.push(makePlayer("player-dana", "Dana", 1100));
+  const added = addSessionPlayerToState(state, sessionId, "player-dana");
+  expect(added.error).toBeNull();
+  expect(added.player).toEqual(
+    expect.objectContaining({
+      player_id: "player-dana",
+      status: "present",
+    })
+  );
+  expect(state.sessions[0]?.player_count).toBe(4);
+
+  const duplicate = addSessionPlayerToState(state, sessionId, "player-dana");
+  expect(duplicate.error).toBe("player already in session");
+
+  state.players.push(makePlayer("player-erin", "Erin", 1090));
+  state.sessions[0]!.status = "completed";
+  const completed = addSessionPlayerToState(state, sessionId, "player-erin");
+  expect(completed.error).toBe("session is completed");
+
+  state.sessions[0]!.status = "active";
+  state.sessionEncountersBySession.set(sessionId, [
+    {
+      completed_at: null,
+      encounter_number: 1,
+      id: "enc-roster-guards-1",
+      max_games: 3,
+      outcome: null,
+      pairing_id: findPairing(state.pairingsBySession.get(sessionId) ?? [], ava, ben).id,
+      player1_id: ava,
+      player1_name: "Ava",
+      player1_rating_after: null,
+      player1_rating_before: null,
+      player2_id: ben,
+      player2_name: "Ben",
+      player2_rating_after: null,
+      player2_rating_before: null,
+      recorded_by_user_id: null,
+      session_id: sessionId,
+      started_at: "2026-03-19T19:12:00Z",
+      started_by_user_id: null,
+      table_number: 1,
+      target_wins: 2,
+      winner_player_id: null,
+    },
+  ]);
+
+  const blocked = setSessionPlayerStatusInState(state, sessionId, ava, "paused");
+  expect(blocked.error).toBe("player has active encounter");
 });
 
 test("scheduler breaks equal-repeat ties by older rematch separation", async () => {
@@ -1545,6 +1873,58 @@ test("admin can sign in from the public floor and create a live session", async 
   await page.waitForURL("**/sessions/session-3");
   await expect(page.getByText("Wednesday Ladder", { exact: true }).last()).toBeVisible();
   await expect(page.getByText(/Tables$/).last()).toBeVisible();
+});
+
+test("admin can add a roster player and pause then resume them in a live session", async ({ page }) => {
+  const adminProfile = makeAdminProfile();
+  await mockClubApi(page, adminProfile);
+
+  await signInAsAdmin(page, adminProfile);
+
+  const added = await callMockRpc(page, "add_session_player", {
+    p_player_id: "player-zoe",
+    p_session_id: "session-live",
+  });
+  expect(added).toEqual(
+    expect.objectContaining({
+      player_id: "player-zoe",
+      session_id: "session-live",
+      status: "present",
+    })
+  );
+
+  const duplicate = await callMockRpc(page, "add_session_player", {
+    p_player_id: "player-zoe",
+    p_session_id: "session-live",
+  });
+  expect(duplicate).toEqual(expect.objectContaining({ error: "player already in session" }));
+
+  await page.goto("/sessions");
+  await expect(page.getByText("Friday Night Ladder", { exact: true })).toBeVisible();
+  await expect(page.getByText("4 players · 1 tables · 0 live", { exact: true })).toBeVisible();
+
+  await page.goto("/sessions/session-live");
+  await expect(page.getByText("Zoe", { exact: true })).toBeVisible();
+
+  const paused = await callMockRpc(page, "set_session_player_status", {
+    p_player_id: "player-zoe",
+    p_session_id: "session-live",
+    p_status: "paused",
+  });
+  expect(paused).toEqual(expect.objectContaining({ status: "paused" }));
+
+  const resumed = await callMockRpc(page, "set_session_player_status", {
+    p_player_id: "player-zoe",
+    p_session_id: "session-live",
+    p_status: "present",
+  });
+  expect(resumed).toEqual(expect.objectContaining({ status: "present" }));
+  expect(resumed.wait_started_at).not.toBe(paused.wait_started_at);
+
+  await page.goto("/sessions");
+  await expect(page.getByText("4 players · 1 tables · 0 live", { exact: true })).toBeVisible();
+  await page.goto("/sessions/session-live");
+  await expect(page.getByText("Zoe", { exact: true })).toBeVisible();
 });
 
 test("admin can reset all session history from the players tab", async ({ page }) => {

@@ -4,10 +4,12 @@ CALLING SPEC:
     listSessions,
     getSessionDetail,
     createSession,
+    addSessionPlayer,
     startSessionEncounter,
     recordSessionEncounter,
     correctSessionEncounter,
     completeSession,
+    setSessionPlayerStatus,
   } from "@/features/sessions/session-service";
 
 Supabase reads:
@@ -19,6 +21,8 @@ Supabase reads:
 
 Supabase writes:
   - rpc("create_session")
+  - rpc("add_session_player")
+  - rpc("set_session_player_status")
   - rpc("start_session_encounter")
   - rpc("record_session_encounter")
   - rpc("correct_session_encounter")
@@ -33,6 +37,7 @@ import type {
   SessionDetail,
   SessionEncounterRow,
   SessionRosterPlayerRow,
+  SessionRosterPlayerStatus,
   SessionSuggestionRow,
   SessionSummaryRow,
   SessionTableSuggestionRow,
@@ -70,7 +75,7 @@ export async function getSessionDetail(sessionId: string): Promise<SessionDetail
       .single(),
     supabase
       .from("session_players_view")
-      .select("player_id, seed_order, display_name, rating")
+      .select("player_id, seed_order, display_name, rating, status, wait_started_at")
       .eq("session_id", sessionId)
       .order("seed_order", { ascending: true }),
     supabase
@@ -181,6 +186,43 @@ export async function startSessionEncounter({
     p_pairing_id: pairingId ?? null,
     p_target_wins: targetWins ?? null,
     p_max_games: maxGames ?? null,
+  });
+
+  if (error) {
+    throw error;
+  }
+}
+
+export async function addSessionPlayer({
+  playerId,
+  sessionId,
+}: {
+  playerId: string;
+  sessionId: string;
+}) {
+  const { error } = await supabase.rpc("add_session_player", {
+    p_player_id: playerId,
+    p_session_id: sessionId,
+  });
+
+  if (error) {
+    throw error;
+  }
+}
+
+export async function setSessionPlayerStatus({
+  playerId,
+  sessionId,
+  status,
+}: {
+  playerId: string;
+  sessionId: string;
+  status: SessionRosterPlayerStatus;
+}) {
+  const { error } = await supabase.rpc("set_session_player_status", {
+    p_player_id: playerId,
+    p_session_id: sessionId,
+    p_status: status,
   });
 
   if (error) {

@@ -107,7 +107,6 @@ export function SessionsScreen() {
     <PageLayout>
       <PageHeader
         title="Sessions"
-        subtitle="Live multi-table sessions that feed one shared Elo ladder."
         action={(
           <View className="flex-row gap-2">
             <Button

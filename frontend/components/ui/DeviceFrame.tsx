@@ -15,6 +15,8 @@ Behavior:
 
 import React from "react";
 import { Platform, StyleSheet, useWindowDimensions } from "react-native";
+
+import { useTheme } from "@/features/theme/theme-provider";
 import { View } from "@/tw";
 
 const DEVICE_WIDTH = 430;
@@ -22,14 +24,32 @@ const FRAME_BREAKPOINT = 500;
 
 export function DeviceFrame({ children }: { children: React.ReactNode }) {
   const { width } = useWindowDimensions();
+  const { colors, isDark } = useTheme();
 
   if (Platform.OS !== "web" || width < FRAME_BREAKPOINT) {
     return <>{children}</>;
   }
 
   return (
-    <View style={styles.backdrop as any}>
-      <View style={styles.device as any}>{children}</View>
+    <View
+      style={[
+        styles.backdrop as any,
+        { backgroundColor: colors.backdrop },
+      ]}
+    >
+      <View
+        style={[
+          styles.device as any,
+          {
+            backgroundColor: colors.background,
+            boxShadow: isDark
+              ? "0 30px 70px -28px rgba(2,6,23,0.75), 0 0 0 1px rgba(148,163,184,0.12)"
+              : "0 25px 50px -12px rgba(15,23,42,0.15), 0 0 0 1px rgba(15,23,42,0.05)",
+          },
+        ]}
+      >
+        {children}
+      </View>
     </View>
   );
 }
@@ -49,9 +69,7 @@ const styles = StyleSheet.create({
     maxHeight: 932,
     borderRadius: 24,
     overflow: "hidden",
-    backgroundColor: "#f8fafc",
     paddingBottom: 20,
-    boxShadow: "0 25px 50px -12px rgba(0,0,0,0.15), 0 0 0 1px rgba(0,0,0,0.05)",
     transform: [{ translateX: 0 }],
   },
 });

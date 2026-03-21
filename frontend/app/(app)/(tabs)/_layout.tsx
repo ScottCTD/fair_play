@@ -6,19 +6,12 @@ CALLING SPEC:
 
 import { Feather } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
-import { Platform, useColorScheme } from "react-native";
+import { Platform } from "react-native";
+
+import { useTheme } from "@/features/theme/theme-provider";
 
 export default function TabLayout() {
-  const scheme = useColorScheme();
-  const dark = scheme === "dark";
-
-  const colors = {
-    background: dark ? "#0f172a" : "#f8fafc",
-    surface: dark ? "#1e293b" : "#ffffff",
-    brand: dark ? "#818cf8" : "#6366f1",
-    muted: dark ? "#64748b" : "#94a3b8",
-    border: dark ? "#334155" : "#e2e8f0",
-  };
+  const { colors } = useTheme();
 
   return (
     <Tabs

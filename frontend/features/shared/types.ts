@@ -10,6 +10,7 @@ Shared contracts:
 export type ProfileRole = "member" | "admin";
 export type SessionStatus = "active" | "completed" | "cancelled";
 export type EncounterOutcome = "player1_win" | "player2_win" | "tie" | "void";
+export type SessionRosterPlayerStatus = "present" | "paused";
 
 export type ProfileRow = {
   id: string;
@@ -73,6 +74,8 @@ export type SessionRosterPlayerRow = {
   seed_order: number;
   display_name: string;
   rating: number;
+  status: SessionRosterPlayerStatus;
+  wait_started_at: string;
 };
 
 export type SessionTableRow = {

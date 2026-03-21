@@ -22,12 +22,17 @@ import { Input } from "@/components/ui/Input";
 import { PageHeader, PageLayout, PageScroll } from "@/components/ui/PageLayout";
 import { SkeletonCard } from "@/components/ui/Skeleton";
 import { useAuth } from "@/features/auth/AuthProvider";
+import { listPlayers } from "@/features/players/player-service";
+import { SessionRosterEditor } from "@/features/sessions/SessionRosterEditor";
+import { SessionTableRenameDialog } from "@/features/sessions/SessionTableRenameDialog";
 import {
+  addSessionPlayer,
   completeSession,
   correctSessionEncounter,
   getSessionDetail,
   renameSessionTable,
   recordSessionEncounter,
+  setSessionPlayerStatus,
   startSessionEncounter,
 } from "@/features/sessions/session-service";
 import { buildExpectedNextByTable } from "@/features/sessions/session-expected-later";
@@ -417,60 +422,6 @@ function ActiveTableCard({
   );
 }
 
-function RenameTableDialog({
-  isSubmitting,
-  onClose,
-  onReset,
-  onSubmit,
-  table,
-}: {
-  isSubmitting: boolean;
-  onClose: () => void;
-  onReset: (table: SessionTableRow) => void;
-  onSubmit: (payload: { tableName: string; tableNumber: number }) => void;
-  table: SessionTableRow | null;
-}) {
-  const [tableName, setTableName] = useState("");
-
-  React.useEffect(() => {
-    setTableName(table?.table_name ?? "");
-  }, [table?.session_id, table?.table_number, table?.table_name]);
-
-  if (!table) return null;
-
-  const trimmedName = tableName.trim();
-  const defaultLabel = defaultTableLabel(table.table_number);
-  const currentLabel = currentTableLabel(table.table_name, table.table_number);
-  const canSave = !isSubmitting && trimmedName.length > 0 && trimmedName !== currentLabel;
-  const canReset = !isSubmitting && currentLabel !== defaultLabel;
-
-  return (
-    <Dialog visible={Boolean(table)} onClose={onClose} title="Rename table">
-      <Text className="text-text-secondary text-sm">{defaultLabel}</Text>
-      <Input
-        label="Table name"
-        value={tableName}
-        onChangeText={setTableName}
-        placeholder={defaultLabel}
-      />
-      <Text className="text-text-muted text-xs">
-        Give this table a custom label for the current session, or reset it back to the default numbering.
-      </Text>
-      <View className="flex-row gap-3 pt-1">
-        <Button variant="secondary" fullWidth onPress={onClose}>
-          Cancel
-        </Button>
-        <Button variant="ghost" disabled={!canReset} fullWidth onPress={() => onReset(table)}>
-          Reset
-        </Button>
-        <Button disabled={!canSave} loading={isSubmitting} fullWidth onPress={() => canSave && onSubmit({ tableName: trimmedName, tableNumber: table.table_number })}>
-          Save
-        </Button>
-      </View>
-    </Dialog>
-  );
-}
-
 function CompletedEncounterCard({
   allowsCorrections,
   encounter,
@@ -615,6 +566,11 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
     queryKey: ["session", sessionId],
     queryFn: () => getSessionDetail(sessionId),
   });
+  const playersQuery = useQuery({
+    queryKey: ["players"],
+    queryFn: listPlayers,
+    enabled: isAdmin,
+  });
 
   const startMutation = useMutation({
     mutationFn: startSessionEncounter,
@@ -651,10 +607,55 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
       showAlert("Could not rename table", error instanceof Error ? error.message : "Rename failed.");
     },
   });
+  const addPlayerMutation = useMutation({
+    mutationFn: addSessionPlayer,
+    onSuccess: async () => {
+      await clearCacheByPrefix();
+      await queryClient.invalidateQueries();
+    },
+    onError: (error) => {
+      showAlert("Could not add player", error instanceof Error ? error.message : "Roster update failed.");
+    },
+  });
+  const setPlayerStatusMutation = useMutation({
+    mutationFn: setSessionPlayerStatus,
+    onSuccess: async () => {
+      await clearCacheByPrefix();
+      await queryClient.invalidateQueries();
+    },
+    onError: (error) => {
+      showAlert("Could not update player", error instanceof Error ? error.message : "Roster update failed.");
+    },
+  });
 
   const detail = sessionQuery.data;
-  const isBusy = startMutation.isPending || recordMutation.isPending || correctMutation.isPending || completeMutation.isPending || renameTableMutation.isPending;
+  const isBusy =
+    startMutation.isPending ||
+    recordMutation.isPending ||
+    correctMutation.isPending ||
+    completeMutation.isPending ||
+    renameTableMutation.isPending ||
+    addPlayerMutation.isPending ||
+    setPlayerStatusMutation.isPending;
   const activeTableCount = detail?.session.active_table_count ?? 0;
+  const activePlayerIds = useMemo(
+    () =>
+      (detail?.tables ?? [])
+        .filter((table) => table.is_active)
+        .flatMap((table) => [table.player1_id, table.player2_id])
+        .filter((playerId): playerId is string => Boolean(playerId)),
+    [detail?.tables]
+  );
+  const addablePlayers = useMemo(() => {
+    if (!detail || !playersQuery.data) {
+      return [];
+    }
+
+    const sessionPlayerIds = new Set(detail.players.map((player) => player.player_id));
+    return playersQuery.data.filter(
+      (player) => player.status === "active" && !sessionPlayerIds.has(player.id),
+    );
+  }, [detail, playersQuery.data]);
   const tableLabelByNumber = useMemo(
     () => Object.fromEntries((detail?.tables ?? []).map((table) => [table.table_number, currentTableLabel(table.table_name, table.table_number)])),
     [detail?.tables]
@@ -722,7 +723,7 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
           <Text className="text-text-secondary text-sm py-5">Could not load this session.</Text>
         ) : (
           <View className="gap-3">
-            <Text className="text-text font-bold text-lg mt-1">🪑 Tables</Text>
+            <Text className="text-text font-bold text-lg mt-1">🏓 Tables</Text>
             {detail.tables.map((table) => (
               <ActiveTableCard
                 key={table.table_number}
@@ -737,6 +738,18 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
                 table={table}
               />
             ))}
+
+            <SessionRosterEditor
+              activePlayerIds={activePlayerIds}
+              addablePlayers={addablePlayers}
+              allowsEditing={allowsEditing && isAdmin}
+              isBusy={isBusy}
+              onAddPlayer={(playerId) => addPlayerMutation.mutate({ playerId, sessionId })}
+              onSetPlayerStatus={(playerId, status) =>
+                setPlayerStatusMutation.mutate({ playerId, sessionId, status })
+              }
+              players={detail.players}
+            />
 
             <Text className="text-text font-bold text-lg mt-2">✅ Completed</Text>
             {detail.completedEncounters.length === 0 ? (
@@ -765,18 +778,6 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
                 </Text>
               ) : null}
             </View>
-
-            <Text className="text-text font-bold text-lg mt-2">👥 Roster</Text>
-            <View className="bg-surface border border-border rounded-2xl p-4 gap-3">
-              <View className="flex-row flex-wrap gap-2">
-                {detail.players.map((player) => (
-                  <View key={player.player_id} className="bg-surface-raised border border-border rounded-xl px-3 py-2 gap-0.5" style={{ minWidth: "46%" }}>
-                    <Text className="text-text font-bold text-sm">{player.display_name}</Text>
-                    <Text className="text-text-muted text-xs">Elo {player.rating}</Text>
-                  </View>
-                ))}
-              </View>
-            </View>
           </View>
         )}
       </PageScroll>
@@ -787,7 +788,7 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
         onClose={() => setCorrectionEncounter(null)}
         onSubmit={(payload) => correctMutation.mutate(payload)}
       />
-      <RenameTableDialog
+      <SessionTableRenameDialog
         isSubmitting={renameTableMutation.isPending}
         onClose={() => setRenamingTable(null)}
         onReset={(table) => renameTableMutation.mutate({ sessionId, tableNumber: table.table_number })}

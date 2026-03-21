@@ -163,11 +163,29 @@ function buildProjectedActivityMap(
   return playerLastActiveAt;
 }
 
+function buildReadySinceMap(
+  playerLastActiveAt: Map<string, string>,
+  players: SessionRosterPlayerRow[],
+) {
+  const readySince = new Map<string, string>();
+
+  for (const player of players) {
+    const lastActiveAt = playerLastActiveAt.get(player.player_id) ?? "";
+    readySince.set(
+      player.player_id,
+      lastActiveAt > player.wait_started_at ? lastActiveAt : player.wait_started_at,
+    );
+  }
+
+  return readySince;
+}
+
 function buildScenarioCandidates({
   activeTable,
   activeTables,
   completedGamesByPlayerId,
   pairMetrics,
+  playerReadySince,
   playerLastActiveAt,
   players,
 }: {
@@ -175,6 +193,7 @@ function buildScenarioCandidates({
   activeTables: ActiveTableSnapshot[];
   completedGamesByPlayerId: Map<string, number>;
   pairMetrics: Map<string, { completedCount: number; lastCompletedAt: string | null }>;
+  playerReadySince: Map<string, string>;
   playerLastActiveAt: Map<string, string>;
   players: SessionRosterPlayerRow[];
 }) {
@@ -183,7 +202,9 @@ function buildScenarioCandidates({
       .filter((table) => table.tableNumber !== activeTable.tableNumber)
       .flatMap((table) => [table.player1Id, table.player2Id]),
   );
-  const availablePlayers = players.filter((player) => !blockedPlayerIds.has(player.player_id));
+  const availablePlayers = players.filter(
+    (player) => player.status === "present" && !blockedPlayerIds.has(player.player_id),
+  );
   const forecastCandidates: ForecastCandidate[] = [];
 
   for (let leftIndex = 0; leftIndex < availablePlayers.length; leftIndex += 1) {
@@ -202,10 +223,10 @@ function buildScenarioCandidates({
       const metrics = pairMetrics.get(pairKey);
       const leftReadySince = activeTable.player1Id === leftPlayer.player_id || activeTable.player2Id === leftPlayer.player_id
         ? activeTable.startedAt
-        : (playerLastActiveAt.get(leftPlayer.player_id) ?? "");
+        : (playerReadySince.get(leftPlayer.player_id) ?? leftPlayer.wait_started_at);
       const rightReadySince = activeTable.player1Id === rightPlayer.player_id || activeTable.player2Id === rightPlayer.player_id
         ? activeTable.startedAt
-        : (playerLastActiveAt.get(rightPlayer.player_id) ?? "");
+        : (playerReadySince.get(rightPlayer.player_id) ?? rightPlayer.wait_started_at);
 
       forecastCandidates.push({
         completed_count: metrics?.completedCount ?? 0,
@@ -255,6 +276,7 @@ export function buildExpectedNextByTable({
   const completedGamesByPlayerId = buildCompletedGamesMap(completedEncounters, activeTables);
   const pairMetrics = buildBasePairMetrics(completedEncounters, activeTables);
   const playerLastActiveAt = buildProjectedActivityMap(completedEncounters, activeTables);
+  const playerReadySince = buildReadySinceMap(playerLastActiveAt, players);
 
   return activeTables
     .map((activeTable) => {
@@ -263,6 +285,7 @@ export function buildExpectedNextByTable({
         activeTables,
         completedGamesByPlayerId,
         pairMetrics,
+        playerReadySince,
         playerLastActiveAt,
         players,
       }).sort(compareForecastCandidates);
