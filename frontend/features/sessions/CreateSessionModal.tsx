@@ -47,6 +47,7 @@ type Props = {
   onSubmit: (payload: {
     defaultMaxGames: number;
     defaultTargetWins: number;
+    eloAwareScheduling: boolean;
     playerIds: string[];
     tableCount: number;
     title: string;
@@ -60,6 +61,7 @@ export function CreateSessionModal({ isSubmitting, onClose, onSubmit, players, v
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [tableCountText, setTableCountText] = useState("1");
   const [selectedFormatLabel, setSelectedFormatLabel] = useState<(typeof FORMAT_OPTIONS)[number]["label"]>("BO1");
+  const [eloAwareScheduling, setEloAwareScheduling] = useState(false);
 
   const trimmedTitle = title.trim();
   const tableCount = Number.parseInt(tableCountText, 10);
@@ -77,6 +79,7 @@ export function CreateSessionModal({ isSubmitting, onClose, onSubmit, players, v
       setSelectedIds([]);
       setTableCountText("1");
       setSelectedFormatLabel("BO1");
+      setEloAwareScheduling(false);
     }
   }, [visible]);
 
@@ -91,9 +94,9 @@ export function CreateSessionModal({ isSubmitting, onClose, onSubmit, players, v
       ? "Enter a session title."
       : !hasValidTables
         ? "Enter a valid table count."
-        : !hasValidRoster
-          ? "Select at least 3 players."
-          : `Ready with ${selectedIds.length} players, ${tableCount} table(s), ${formatSeriesFormat(selectedFormat.targetWins, selectedFormat.maxGames)} default.`;
+          : !hasValidRoster
+            ? "Select at least 3 players."
+            : `Ready with ${selectedIds.length} players, ${tableCount} table(s), ${formatSeriesFormat(selectedFormat.targetWins, selectedFormat.maxGames)} default, Elo-aware ${eloAwareScheduling ? "on" : "off"}.`;
 
   return (
     <Dialog
@@ -115,6 +118,7 @@ export function CreateSessionModal({ isSubmitting, onClose, onSubmit, players, v
               onSubmit({
                 defaultMaxGames: selectedFormat.maxGames,
                 defaultTargetWins: selectedFormat.targetWins,
+                eloAwareScheduling,
                 playerIds: selectedIds,
                 tableCount,
                 title: trimmedTitle,
@@ -163,6 +167,31 @@ export function CreateSessionModal({ isSubmitting, onClose, onSubmit, players, v
               </Pressable>
             );
           })}
+        </View>
+      </View>
+
+      <View className="gap-2">
+        <Text className="text-text-muted text-xs font-semibold uppercase tracking-wide">
+          Scheduling
+        </Text>
+        <View className="bg-surface border border-border rounded-2xl p-3 flex-row items-center justify-between gap-3">
+          <View className="flex-1 gap-0.5">
+            <Text className="text-text font-semibold text-sm">Elo-aware pairing</Text>
+            <Text className="text-text-muted text-xs">
+              After fairness ties, prefer smaller Elo gaps.
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => setEloAwareScheduling((current) => !current)}
+            className={[
+              "px-3 py-2 rounded-xl border",
+              eloAwareScheduling ? "bg-brand-soft border-brand" : "bg-surface-raised border-border",
+            ].join(" ")}
+          >
+            <Text className={eloAwareScheduling ? "text-brand font-bold text-sm" : "text-text-secondary font-semibold text-sm"}>
+              {eloAwareScheduling ? "On" : "Off"}
+            </Text>
+          </Pressable>
         </View>
       </View>
 

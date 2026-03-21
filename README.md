@@ -10,7 +10,7 @@ Fair Play is an Expo app for running live multi-table table-tennis sessions agai
 - Global Elo ladder
 - Live multi-table session editing for anyone on the floor
 - Admin-only session creation and roster management
-- Tie/void-aware result entry with immediate Elo rebuilds
+- Void-aware result entry with immediate Elo rebuilds
 - Read-cache fallback for rankings, players, and sessions when the network is unavailable
 
 ## Stack

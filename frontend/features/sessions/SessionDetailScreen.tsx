@@ -13,7 +13,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useMemo, useState } from "react";
-import { Alert, Platform } from "react-native";
+import { Alert, Platform, Switch } from "react-native";
 
 import { Button } from "@/components/ui/Button";
 import { getPlayerColor } from "@/components/ui/Avatar";
@@ -32,6 +32,7 @@ import {
   getSessionDetail,
   renameSessionTable,
   recordSessionEncounter,
+  setSessionEloAwareScheduling,
   setSessionPlayerStatus,
   startSessionEncounter,
 } from "@/features/sessions/session-service";
@@ -224,13 +225,6 @@ function OutcomeButtons({
         <Text className="font-bold text-xs" style={rightWinnerStyle ? { color: rightWinnerStyle.textColor } : undefined}>
           {rightPlayerName} won
         </Text>
-      </Pressable>
-      <Pressable
-        disabled={disabled}
-        onPress={() => onSelect("tie")}
-        className={["px-2.5 py-1.5 rounded-lg border bg-surface border-border", disabled ? "opacity-40" : ""].join(" ")}
-      >
-        <Text className="text-brand font-bold text-xs">Tie</Text>
       </Pressable>
       <Pressable
         disabled={disabled}
@@ -627,6 +621,16 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
       showAlert("Could not update player", error instanceof Error ? error.message : "Roster update failed.");
     },
   });
+  const setEloAwareSchedulingMutation = useMutation({
+    mutationFn: setSessionEloAwareScheduling,
+    onSuccess: async () => {
+      await clearCacheByPrefix();
+      await queryClient.invalidateQueries();
+    },
+    onError: (error) => {
+      showAlert("Could not update session settings", error instanceof Error ? error.message : "Update failed.");
+    },
+  });
 
   const detail = sessionQuery.data;
   const isBusy =
@@ -636,7 +640,8 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
     completeMutation.isPending ||
     renameTableMutation.isPending ||
     addPlayerMutation.isPending ||
-    setPlayerStatusMutation.isPending;
+    setPlayerStatusMutation.isPending ||
+    setEloAwareSchedulingMutation.isPending;
   const activeTableCount = detail?.session.active_table_count ?? 0;
   const activePlayerIds = useMemo(
     () =>
@@ -679,6 +684,7 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
 
     return Object.fromEntries(buildExpectedNextByTable({
       completedEncounters: detail.completedEncounters,
+      eloAwareScheduling: detail.session.elo_aware_scheduling,
       players: detail.players,
       tables: detail.tables,
     }).map((entry) => [entry.tableNumber, entry.suggestion]));
@@ -723,6 +729,34 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
           <Text className="text-text-secondary text-sm py-5">Could not load this session.</Text>
         ) : (
           <View className="gap-3">
+            <Text className="text-text font-bold text-lg mt-2">⚙️ Defaults</Text>
+            <View className="bg-surface border border-border rounded-2xl p-4 gap-2">
+              <Text className="text-text font-semibold text-sm">
+                {detail.session.table_count} tables · {formatSeriesFormat(detail.session.default_target_wins, detail.session.default_max_games)}
+              </Text>
+              <View className="flex-row items-center justify-between gap-3">
+                <View className="shrink pr-3">
+                  <Text className="text-text-secondary text-sm font-semibold">Elo-aware scheduling</Text>
+                  <Text className="text-text-muted text-xs">
+                    {detail.session.elo_aware_scheduling ? "On" : "Off"}
+                  </Text>
+                </View>
+                <Switch
+                  disabled={!allowsEditing || !isAdmin || isBusy}
+                  ios_backgroundColor="#d9dee8"
+                  onValueChange={(enabled) =>
+                    setEloAwareSchedulingMutation.mutate({
+                      enabled,
+                      sessionId,
+                    })
+                  }
+                  thumbColor="#ffffff"
+                  trackColor={{ false: "#d9dee8", true: "#6366f1" }}
+                  value={detail.session.elo_aware_scheduling}
+                />
+              </View>
+            </View>
+
             <Text className="text-text font-bold text-lg mt-1">🏓 Tables</Text>
             {detail.tables.map((table) => (
               <ActiveTableCard
@@ -766,18 +800,6 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
                 />
               ))
             )}
-
-            <Text className="text-text font-bold text-lg mt-2">⚙️ Defaults</Text>
-            <View className="bg-surface border border-border rounded-2xl p-4 gap-2">
-              <Text className="text-text font-semibold text-sm">
-                {detail.session.table_count} tables · {formatSeriesFormat(detail.session.default_target_wins, detail.session.default_max_games)}
-              </Text>
-              {allowsEditing && activeTableCount > 0 ? (
-                <Text className="text-text-muted text-sm">
-                  End session unlocks after you record the {activeTableCount} active table{activeTableCount === 1 ? "" : "s"}.
-                </Text>
-              ) : null}
-            </View>
           </View>
         )}
       </PageScroll>

@@ -11,6 +11,9 @@ This directory contains the database-side source of truth for Fair Play.
 - `migrations/0006_live_sessions.sql` removes player claims and adds live session tables, encounter history, suggestions, and rating rebuilds.
 - `migrations/0010_public_floor_access.sql` removes approval-era account state, opens live-session reads/writes to the public floor, and keeps admin-only RPCs for roster/destructive actions.
 - `migrations/0011_session_table_names.sql` adds editable per-session table names and an admin rename/reset RPC.
+- `migrations/0015_remove_ties_and_refresh_views.sql` removes tie outcomes, migrates historical ties to void, rebuilds ratings/pairing metrics, and refreshes read views.
+- `migrations/0016_elo_scheduler_helpers.sql` reorders scheduler fairness around game-balance-first planning and optional per-session Elo similarity.
+- `migrations/0017_session_settings_and_outcomes.sql` removes tie outcomes from RPCs, adds per-session `elo_aware_scheduling`, and tightens player stat consistency.
 - `bootstrap_admin.sql` upgrades the first profile to admin after the account exists in Supabase Auth.
 - `reset_match_data.sql` wipes sessions and encounter history and resets player rating stats (keeps auth, profiles, and players).
 
@@ -33,6 +36,7 @@ This directory contains the database-side source of truth for Fair Play.
   - `start_session_encounter`
   - `record_session_encounter`
   - `correct_session_encounter`
+  - `set_session_elo_aware_scheduling`
   - `rename_session_table`
   - `complete_session`
   - `reset_session_history`

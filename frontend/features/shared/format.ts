@@ -60,9 +60,6 @@ export function formatEncounterOutcome(outcome: EncounterOutcome | null) {
   if (outcome === "player2_win") {
     return "Player 2 won";
   }
-  if (outcome === "tie") {
-    return "Tie";
-  }
   if (outcome === "void") {
     return "Void";
   }
@@ -76,9 +73,6 @@ export function formatEncounterResultStatus(encounter: EncounterResultNames) {
   }
   if (encounter.outcome === "void") {
     return "Void";
-  }
-  if (encounter.outcome === "tie") {
-    return "Tie";
   }
   if (encounter.winner_player_id === encounter.player1_id) {
     return `${encounter.player1_name} won`;

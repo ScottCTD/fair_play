@@ -40,9 +40,8 @@ export function PlayerDetailScreen({ playerId }: { playerId: string }) {
   const stats = useMemo(() => {
     const wins = history.filter((i) => i.result_label === "win").length;
     const losses = history.filter((i) => i.result_label === "loss").length;
-    const ties = history.filter((i) => i.result_label === "tie").length;
     const voids = history.filter((i) => i.result_label === "void").length;
-    return { wins, losses, ties, voids };
+    return { wins, losses, voids };
   }, [history]);
 
   const backButton = (
@@ -77,7 +76,7 @@ export function PlayerDetailScreen({ playerId }: { playerId: string }) {
                 <StatCard value={playerQuery.data.rating} label="Elo" />
                 <StatCard value={stats.wins} label="Wins" />
                 <StatCard value={stats.losses} label="Losses" />
-                <StatCard value={stats.ties} label="Ties" />
+                <StatCard value={stats.voids} label="Voids" />
               </View>
             </View>
 

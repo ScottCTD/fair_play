@@ -4,6 +4,7 @@ CALLING SPEC:
 
   buildExpectedNextByTable({
     completedEncounters,
+    eloAwareScheduling,
     players,
     tables
   }) -> Array<{ tableNumber, suggestion }>
@@ -31,8 +32,8 @@ type ActiveTableSnapshot = {
 };
 
 type ForecastCandidate = SessionSuggestionRow & {
-  games_total: number;
-  recency_anchor: string;
+  elo_gap: number;
+  game_profile: [number, number];
   wait_anchor: string;
 };
 
@@ -56,7 +57,24 @@ function compareLex(leftValue: string | number, rightValue: string | number) {
   return leftValue < rightValue ? -1 : 1;
 }
 
-function compareForecastCandidates(left: ForecastCandidate, right: ForecastCandidate) {
+function compareGameProfiles(left: [number, number], right: [number, number]) {
+  const firstComparison = compareLex(left[0], right[0]);
+  if (firstComparison !== 0) {
+    return firstComparison;
+  }
+  return compareLex(left[1], right[1]);
+}
+
+function compareForecastCandidates(
+  left: ForecastCandidate,
+  right: ForecastCandidate,
+  eloAwareScheduling: boolean,
+) {
+  const gameComparison = compareGameProfiles(left.game_profile, right.game_profile);
+  if (gameComparison !== 0) {
+    return gameComparison;
+  }
+
   if (left.completed_count !== right.completed_count) {
     return left.completed_count - right.completed_count;
   }
@@ -66,13 +84,8 @@ function compareForecastCandidates(left: ForecastCandidate, right: ForecastCandi
     return waitComparison;
   }
 
-  if (left.games_total !== right.games_total) {
-    return left.games_total - right.games_total;
-  }
-
-  const recencyComparison = compareLex(left.recency_anchor, right.recency_anchor);
-  if (recencyComparison !== 0) {
-    return recencyComparison;
+  if (eloAwareScheduling && left.elo_gap !== right.elo_gap) {
+    return left.elo_gap - right.elo_gap;
   }
 
   return left.pairing_id.localeCompare(right.pairing_id);
@@ -230,9 +243,17 @@ function buildScenarioCandidates({
 
       forecastCandidates.push({
         completed_count: metrics?.completedCount ?? 0,
-        games_total:
-          (completedGamesByPlayerId.get(leftPlayer.player_id) ?? 0) +
-          (completedGamesByPlayerId.get(rightPlayer.player_id) ?? 0),
+        elo_gap: Math.abs(leftPlayer.rating - rightPlayer.rating),
+        game_profile: [
+          Math.min(
+            completedGamesByPlayerId.get(leftPlayer.player_id) ?? 0,
+            completedGamesByPlayerId.get(rightPlayer.player_id) ?? 0,
+          ),
+          Math.max(
+            completedGamesByPlayerId.get(leftPlayer.player_id) ?? 0,
+            completedGamesByPlayerId.get(rightPlayer.player_id) ?? 0,
+          ),
+        ],
         last_completed_at: metrics?.lastCompletedAt ?? null,
         pairing_id: pairKey,
         player1_id: leftPlayer.player_id,
@@ -241,7 +262,6 @@ function buildScenarioCandidates({
         player2_id: rightPlayer.player_id,
         player2_last_active_at: playerLastActiveAt.get(rightPlayer.player_id) ?? null,
         player2_name: rightPlayer.display_name,
-        recency_anchor: metrics?.lastCompletedAt ?? "",
         suggestion_rank: 0,
         wait_anchor: leftReadySince > rightReadySince ? leftReadySince : rightReadySince,
       });
@@ -253,10 +273,12 @@ function buildScenarioCandidates({
 
 export function buildExpectedNextByTable({
   completedEncounters,
+  eloAwareScheduling,
   players,
   tables,
 }: {
   completedEncounters: SessionEncounterRow[];
+  eloAwareScheduling: boolean;
   players: SessionRosterPlayerRow[];
   tables: SessionTableRow[];
 }): ExpectedNextByTableRow[] {
@@ -288,7 +310,7 @@ export function buildExpectedNextByTable({
         playerReadySince,
         playerLastActiveAt,
         players,
-      }).sort(compareForecastCandidates);
+      }).sort((left, right) => compareForecastCandidates(left, right, eloAwareScheduling));
 
       const candidate = candidates[0];
       return {

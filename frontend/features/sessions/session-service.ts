@@ -51,7 +51,7 @@ export async function listSessions() {
       const { data, error } = await supabase
         .from("session_summaries_view")
         .select(
-          "id, title, status, created_at, completed_at, table_count, default_target_wins, default_max_games, player_count, active_table_count, open_table_count, completed_encounter_count"
+          "id, title, status, created_at, completed_at, table_count, default_target_wins, default_max_games, elo_aware_scheduling, player_count, active_table_count, open_table_count, completed_encounter_count"
         )
         .order("created_at", { ascending: false });
 
@@ -69,7 +69,7 @@ export async function getSessionDetail(sessionId: string): Promise<SessionDetail
     supabase
       .from("session_summaries_view")
       .select(
-        "id, title, status, created_at, completed_at, table_count, default_target_wins, default_max_games, player_count, active_table_count, open_table_count, completed_encounter_count"
+        "id, title, status, created_at, completed_at, table_count, default_target_wins, default_max_games, elo_aware_scheduling, player_count, active_table_count, open_table_count, completed_encounter_count"
       )
       .eq("id", sessionId)
       .single(),
@@ -132,12 +132,14 @@ export async function getSessionDetail(sessionId: string): Promise<SessionDetail
 export async function createSession({
   defaultMaxGames,
   defaultTargetWins,
+  eloAwareScheduling,
   tableCount,
   title,
   playerIds,
 }: {
   defaultMaxGames: number;
   defaultTargetWins: number;
+  eloAwareScheduling: boolean;
   tableCount: number;
   title: string;
   playerIds: string[];
@@ -148,6 +150,7 @@ export async function createSession({
     p_table_count: tableCount,
     p_default_target_wins: defaultTargetWins,
     p_default_max_games: defaultMaxGames,
+    p_elo_aware_scheduling: eloAwareScheduling,
   });
 
   if (error) {
@@ -223,6 +226,23 @@ export async function setSessionPlayerStatus({
     p_player_id: playerId,
     p_session_id: sessionId,
     p_status: status,
+  });
+
+  if (error) {
+    throw error;
+  }
+}
+
+export async function setSessionEloAwareScheduling({
+  enabled,
+  sessionId,
+}: {
+  enabled: boolean;
+  sessionId: string;
+}) {
+  const { error } = await supabase.rpc("set_session_elo_aware_scheduling", {
+    p_enabled: enabled,
+    p_session_id: sessionId,
   });
 
   if (error) {

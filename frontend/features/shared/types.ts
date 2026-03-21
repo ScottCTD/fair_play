@@ -9,7 +9,7 @@ Shared contracts:
 
 export type ProfileRole = "member" | "admin";
 export type SessionStatus = "active" | "completed" | "cancelled";
-export type EncounterOutcome = "player1_win" | "player2_win" | "tie" | "void";
+export type EncounterOutcome = "player1_win" | "player2_win" | "void";
 export type SessionRosterPlayerStatus = "present" | "paused";
 
 export type ProfileRow = {
@@ -26,7 +26,6 @@ export type RankingRow = {
   rating: number;
   wins: number;
   losses: number;
-  ties: number;
   played: number;
 };
 
@@ -44,7 +43,7 @@ export type PlayerHistoryRow = {
   session_title: string;
   completed_at: string | null;
   outcome: EncounterOutcome;
-  result_label: "win" | "loss" | "tie" | "void";
+  result_label: "win" | "loss" | "void";
   opponent_id: string;
   opponent_name: string;
   target_wins: number;
@@ -63,6 +62,7 @@ export type SessionSummaryRow = {
   table_count: number;
   default_target_wins: number;
   default_max_games: number;
+  elo_aware_scheduling: boolean;
   player_count: number;
   active_table_count: number;
   open_table_count: number;

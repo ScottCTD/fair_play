@@ -64,7 +64,7 @@ export function RankingsScreen() {
             {row.display_name}
           </Text>
           <Text className="text-text-muted text-xs">
-            {row.wins}W-{row.losses}L-{row.ties}T · {winRate}%
+            {row.wins}W-{row.losses}L · {winRate}%
           </Text>
         </View>
 

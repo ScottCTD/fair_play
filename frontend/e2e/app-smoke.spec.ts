@@ -20,7 +20,6 @@ type Player = {
   losses_count: number;
   played_count: number;
   status: "active" | "reserved";
-  ties_count: number;
   wins_count: number;
 };
 
@@ -31,6 +30,7 @@ type Session = {
   created_at: string;
   default_max_games: number;
   default_target_wins: number;
+  elo_aware_scheduling: boolean;
   id: string;
   open_table_count: number;
   player_count: number;
@@ -57,7 +57,7 @@ type SessionPairing = {
   session_id: string;
 };
 
-type EncounterOutcome = "player1_win" | "player2_win" | "tie" | "void";
+type EncounterOutcome = "player1_win" | "player2_win" | "void";
 
 type SessionEncounter = {
   completed_at: string | null;
@@ -114,10 +114,10 @@ type SessionSuggestion = {
 };
 
 type SchedulerPairCandidate = Omit<SessionSuggestion, "suggestion_rank"> & {
-  games_total: number;
+  elo_gap: number;
   player1_last_table_number: number | null;
   player2_last_table_number: number | null;
-  recency_anchor_ms: number;
+  player_game_counts: [number, number];
   wait_anchor_ms: number;
 };
 
@@ -173,7 +173,6 @@ function makePlayer(
     losses_count: 0,
     played_count: 0,
     status,
-    ties_count: 0,
     wins_count: 0,
   };
 }
@@ -186,7 +185,8 @@ function makeSession(
   defaultTargetWins: number,
   defaultMaxGames: number,
   createdAt: string,
-  status: "active" | "completed" = "active"
+  status: "active" | "completed" = "active",
+  eloAwareScheduling = false
 ): Session {
   return {
     active_table_count: 0,
@@ -195,6 +195,7 @@ function makeSession(
     created_at: createdAt,
     default_max_games: defaultMaxGames,
     default_target_wins: defaultTargetWins,
+    elo_aware_scheduling: eloAwareScheduling,
     id,
     open_table_count: tableCount,
     player_count: playerCount,
@@ -381,7 +382,6 @@ function rebuildPlayerStats(state: AppState) {
     player.played_count = 0;
     player.wins_count = 0;
     player.losses_count = 0;
-    player.ties_count = 0;
   }
 
   const history = [...state.sessionEncountersBySession.values()]
@@ -412,8 +412,7 @@ function rebuildPlayerStats(state: AppState) {
       continue;
     }
 
-    const scoreLeft =
-      encounter.outcome === "player1_win" ? 1 : encounter.outcome === "player2_win" ? 0 : 0.5;
+    const scoreLeft = encounter.outcome === "player1_win" ? 1 : 0;
     const [nextLeft, nextRight] = eloAfter(left.current_rating, right.current_rating, scoreLeft);
     left.current_rating = nextLeft;
     right.current_rating = nextRight;
@@ -428,10 +427,6 @@ function rebuildPlayerStats(state: AppState) {
       left.losses_count += 1;
       right.wins_count += 1;
       encounter.winner_player_id = right.id;
-    } else {
-      left.ties_count += 1;
-      right.ties_count += 1;
-      encounter.winner_player_id = null;
     }
 
     encounter.player1_rating_after = nextLeft;
@@ -460,7 +455,9 @@ function rebuildAllDerivedState(state: AppState) {
   for (const [sessionId, pairings] of state.pairingsBySession) {
     const encounters = state.sessionEncountersBySession.get(sessionId) ?? [];
     for (const pairing of pairings) {
-      const pairingEncounters = encounters.filter((entry) => entry.pairing_id === pairing.id && entry.completed_at);
+      const pairingEncounters = encounters.filter(
+        (entry) => entry.pairing_id === pairing.id && entry.completed_at && entry.outcome && entry.outcome !== "void"
+      );
       pairing.completed_count = pairingEncounters.length;
       pairing.last_completed_at =
         pairingEncounters.length > 0
@@ -600,7 +597,7 @@ function buildSchedulerPairCandidates(state: AppState, sessionId: string): Sched
 
       return {
         completed_count: pairing.completed_count,
-        games_total: (playerCompletedGames.get(pairing.player1_id) ?? 0) + (playerCompletedGames.get(pairing.player2_id) ?? 0),
+        elo_gap: Math.abs((left?.current_rating ?? 1000) - (right?.current_rating ?? 1000)),
         last_completed_at: pairing.last_completed_at,
         pairing_id: pairing.id,
         player1_id: pairing.player1_id,
@@ -611,7 +608,16 @@ function buildSchedulerPairCandidates(state: AppState, sessionId: string): Sched
         player2_last_active_at: playerActivity.get(pairing.player2_id) ?? session.created_at,
         player2_last_table_number: playerLastTable.get(pairing.player2_id) ?? null,
         player2_name: right?.display_name ?? pairing.player2_id,
-        recency_anchor_ms: pairing.last_completed_at ? Date.parse(pairing.last_completed_at) : Number.NEGATIVE_INFINITY,
+        player_game_counts: [
+          Math.min(
+            playerCompletedGames.get(pairing.player1_id) ?? 0,
+            playerCompletedGames.get(pairing.player2_id) ?? 0
+          ),
+          Math.max(
+            playerCompletedGames.get(pairing.player1_id) ?? 0,
+            playerCompletedGames.get(pairing.player2_id) ?? 0
+          ),
+        ],
         wait_anchor_ms: Math.max(Date.parse(player1ReadySince), Date.parse(player2ReadySince)),
       };
     });
@@ -653,9 +659,17 @@ function enumeratePlans(
   return plans;
 }
 
-function comparePlans(left: SchedulerPairCandidate[], right: SchedulerPairCandidate[]) {
+function comparePlans(left: SchedulerPairCandidate[], right: SchedulerPairCandidate[], eloAwareScheduling: boolean) {
   if (left.length !== right.length) {
     return right.length - left.length;
+  }
+
+  const gameProfile = compareLexValues(
+    left.flatMap((pair) => pair.player_game_counts).sort((a, b) => a - b),
+    right.flatMap((pair) => pair.player_game_counts).sort((a, b) => a - b)
+  );
+  if (gameProfile !== 0) {
+    return gameProfile;
   }
 
   const pairProfile = compareLexValues(
@@ -674,20 +688,14 @@ function comparePlans(left: SchedulerPairCandidate[], right: SchedulerPairCandid
     return waitProfile;
   }
 
-  const gamesProfile = compareLexValues(
-    left.map((pair) => pair.games_total).sort((a, b) => a - b),
-    right.map((pair) => pair.games_total).sort((a, b) => a - b)
-  );
-  if (gamesProfile !== 0) {
-    return gamesProfile;
-  }
-
-  const recencyProfile = compareLexValues(
-    left.map((pair) => pair.recency_anchor_ms).sort((a, b) => a - b),
-    right.map((pair) => pair.recency_anchor_ms).sort((a, b) => a - b)
-  );
-  if (recencyProfile !== 0) {
-    return recencyProfile;
+  if (eloAwareScheduling) {
+    const eloProfile = compareLexValues(
+      left.map((pair) => pair.elo_gap).sort((a, b) => a - b),
+      right.map((pair) => pair.elo_gap).sort((a, b) => a - b)
+    );
+    if (eloProfile !== 0) {
+      return eloProfile;
+    }
   }
 
   return compareLexValues(
@@ -696,13 +704,13 @@ function comparePlans(left: SchedulerPairCandidate[], right: SchedulerPairCandid
   );
 }
 
-function chooseBestPlan(candidates: SchedulerPairCandidate[], maxPairs: number) {
+function chooseBestPlan(candidates: SchedulerPairCandidate[], maxPairs: number, eloAwareScheduling: boolean) {
   const plans = enumeratePlans(candidates, maxPairs);
   if (plans.length === 0) {
     return [];
   }
 
-  return plans.reduce((best, plan) => (comparePlans(plan, best) < 0 ? plan : best));
+  return plans.reduce((best, plan) => (comparePlans(plan, best, eloAwareScheduling) < 0 ? plan : best));
 }
 
 function pairTableSwitchCost(pair: SchedulerPairCandidate, tableNumber: number) {
@@ -762,13 +770,14 @@ function chooseBestAssignment(pairs: SchedulerPairCandidate[], openTables: numbe
 function listSessionAssignments(state: AppState, sessionId: string): SessionAssignment[] {
   const openTables = sessionOpenTableNumbers(state, sessionId);
   const candidates = buildSchedulerPairCandidates(state, sessionId);
+  const eloAwareScheduling = state.sessions.find((entry) => entry.id === sessionId)?.elo_aware_scheduling ?? false;
   const maxPairs = Math.min(openTables.length, Math.floor(new Set(candidates.flatMap((pair) => [pair.player1_id, pair.player2_id])).size / 2));
 
   if (maxPairs === 0) {
     return [];
   }
 
-  const bestPlan = chooseBestPlan(candidates, maxPairs);
+  const bestPlan = chooseBestPlan(candidates, maxPairs, eloAwareScheduling);
   if (bestPlan.length === 0) {
     return [];
   }
@@ -797,6 +806,7 @@ function listSessionAssignments(state: AppState, sessionId: string): SessionAssi
 function listPlanAssignments(state: AppState, sessionId: string): SessionAssignment[][] {
   const openTables = sessionOpenTableNumbers(state, sessionId);
   const candidates = buildSchedulerPairCandidates(state, sessionId);
+  const eloAwareScheduling = state.sessions.find((entry) => entry.id === sessionId)?.elo_aware_scheduling ?? false;
   const maxPairs = Math.min(openTables.length, Math.floor(new Set(candidates.flatMap((pair) => [pair.player1_id, pair.player2_id])).size / 2));
 
   if (maxPairs === 0) {
@@ -804,7 +814,7 @@ function listPlanAssignments(state: AppState, sessionId: string): SessionAssignm
   }
 
   return enumeratePlans(candidates, maxPairs)
-    .sort(comparePlans)
+    .sort((left, right) => comparePlans(left, right, eloAwareScheduling))
     .map((plan) =>
       chooseBestAssignment(plan, openTables)
         .sort((left, right) =>
@@ -904,9 +914,7 @@ function playerHistory(state: AppState, playerId: string) {
       const resultLabel =
         encounter.outcome === "void"
           ? "void"
-          : encounter.outcome === "tie"
-            ? "tie"
-            : encounter.winner_player_id === playerId
+          : encounter.winner_player_id === playerId
               ? "win"
               : "loss";
       const ratingAfter = isPlayer1 ? encounter.player1_rating_after : encounter.player2_rating_after;
@@ -1052,11 +1060,13 @@ function makeInitialState(adminProfile: Profile = makeAdminProfile()): AppState 
 
 function makeSchedulerState({
   createdAt = "2026-03-19T19:00:00Z",
+  eloAwareScheduling = false,
   playerNames,
   sessionId,
   tableCount,
 }: {
   createdAt?: string;
+  eloAwareScheduling?: boolean;
   playerNames: string[];
   sessionId: string;
   tableCount: number;
@@ -1065,7 +1075,17 @@ function makeSchedulerState({
   const players = playerNames.map((name, index) =>
     makePlayer(`player-${sessionId}-${index + 1}`, name, 1200 - index * 10)
   );
-  const session = makeSession(sessionId, `Session ${sessionId}`, players.length, tableCount, 2, 3, createdAt, "active");
+  const session = makeSession(
+    sessionId,
+    `Session ${sessionId}`,
+    players.length,
+    tableCount,
+    2,
+    3,
+    createdAt,
+    "active",
+    eloAwareScheduling
+  );
 
   return {
     adminProfile,
@@ -1183,7 +1203,6 @@ async function mockClubApi(page: Page, adminProfile: Profile = makeAdminProfile(
             losses_count: index,
             played_count: Math.max(1, player.played_count),
             player_id: player.id,
-            ties_count: player.ties_count,
             wins_count: Math.max(0, 3 - index),
           }))
       );
@@ -1261,6 +1280,7 @@ async function mockClubApi(page: Page, adminProfile: Profile = makeAdminProfile(
       const body = request.postDataJSON() as {
         p_default_max_games: number;
         p_default_target_wins: number;
+        p_elo_aware_scheduling?: boolean;
         p_player_ids: string[];
         p_session_title: string;
         p_table_count: number;
@@ -1274,7 +1294,9 @@ async function mockClubApi(page: Page, adminProfile: Profile = makeAdminProfile(
         body.p_table_count,
         body.p_default_target_wins,
         body.p_default_max_games,
-        "2026-03-20T20:00:00Z"
+        "2026-03-20T20:00:00Z",
+        "active",
+        Boolean(body.p_elo_aware_scheduling)
       );
       state.sessions.unshift(session);
       state.sessionPlayersBySession.set(
@@ -1292,6 +1314,24 @@ async function mockClubApi(page: Page, adminProfile: Profile = makeAdminProfile(
       state.sessionEncountersBySession.set(nextId, []);
       rebuildAllDerivedState(state);
       await fulfillJson(route, { session_id: nextId, status: "active", title: session.title });
+      return;
+    }
+
+    if (url.pathname === "/rest/v1/rpc/set_session_elo_aware_scheduling") {
+      const body = request.postDataJSON() as {
+        p_enabled: boolean;
+        p_session_id: string;
+      };
+      const session = state.sessions.find((entry) => entry.id === body.p_session_id);
+      if (!session) {
+        await fulfillJson(route, { error: "session not found" });
+        return;
+      }
+      session.elo_aware_scheduling = Boolean(body.p_enabled);
+      await fulfillJson(route, {
+        elo_aware_scheduling: session.elo_aware_scheduling,
+        session_id: session.id,
+      });
       return;
     }
 
@@ -1420,17 +1460,21 @@ async function mockClubApi(page: Page, adminProfile: Profile = makeAdminProfile(
       const body = request.postDataJSON() as {
         p_encounter_id: string;
         p_max_games: number | null;
-        p_outcome: EncounterOutcome;
+        p_outcome: string;
         p_reason?: string | null;
         p_target_wins: number | null;
         p_winner_player_id: string | null;
       };
+      if (!["player1_win", "player2_win", "void"].includes(body.p_outcome)) {
+        await fulfillJson(route, { error: "invalid encounter outcome" });
+        return;
+      }
       const encounter = [...state.sessionEncountersBySession.values()].flat().find((entry) => entry.id === body.p_encounter_id);
       if (!encounter) {
         await fulfillJson(route, { error: "encounter not found" });
         return;
       }
-      encounter.outcome = body.p_outcome;
+      encounter.outcome = body.p_outcome as EncounterOutcome;
       encounter.winner_player_id = body.p_outcome === "player1_win"
         ? encounter.player1_id
         : body.p_outcome === "player2_win"
@@ -1489,14 +1533,49 @@ test("public visitor lands on sessions and can run the floor", async ({ page }) 
   await page.getByText(/Use table 1/i).first().click();
   await expect(page.getByText("Table 1", { exact: true }).first()).toBeVisible();
   await expect(page.getByText(/Expected Next/i)).toBeVisible();
-  await page.getByText("Tie", { exact: true }).click();
-  await expect(page.getByText("Tie", { exact: true }).first()).toBeVisible();
+  await page.getByText("Void", { exact: true }).click();
+  await expect(page.getByText("Void", { exact: true }).first()).toBeVisible();
 
   await page.getByText("Correct result", { exact: true }).click();
-  await page.getByPlaceholder("Mistyped winner, table replayed, etc.").fill("Recorded as tie by mistake");
+  await page.getByPlaceholder("Mistyped winner, table replayed, etc.").fill("Recorded as void by mistake");
   await page.getByText("Leo won", { exact: true }).last().click();
 
   await expect(page.getByText("Leo won", { exact: true }).first()).toBeVisible();
+});
+
+test("record and correct encounter RPCs reject tie outcomes", async ({ page }) => {
+  await mockClubApi(page);
+
+  const recordResult = await page.evaluate(async () => {
+    const response = await fetch("https://mock.supabase.co/rest/v1/rpc/record_session_encounter", {
+      body: JSON.stringify({
+        p_encounter_id: "enc-live-1",
+        p_max_games: 3,
+        p_outcome: "tie",
+        p_target_wins: 2,
+        p_winner_player_id: null,
+      }),
+      method: "POST",
+    });
+    return response.json();
+  });
+  expect(recordResult).toEqual(expect.objectContaining({ error: "invalid encounter outcome" }));
+
+  const correctResult = await page.evaluate(async () => {
+    const response = await fetch("https://mock.supabase.co/rest/v1/rpc/correct_session_encounter", {
+      body: JSON.stringify({
+        p_encounter_id: "enc-live-1",
+        p_max_games: 3,
+        p_outcome: "tie",
+        p_reason: "legacy tie",
+        p_target_wins: 2,
+        p_winner_player_id: null,
+      }),
+      method: "POST",
+    });
+    return response.json();
+  });
+  expect(correctResult).toEqual(expect.objectContaining({ error: "invalid encounter outcome" }));
 });
 
 test("scheduler chooses the fairest joint plan across open tables", async () => {
@@ -1525,7 +1604,79 @@ test("scheduler chooses the fairest joint plan across open tables", async () => 
   expect(assignments.map((assignment) => assignment.table_number)).toEqual([1, 2]);
 });
 
-test("scheduler uses wait fairness before game-count and recency ties", async () => {
+test("scheduler keeps underplayed players ahead of lower-repeat pairs", async () => {
+  const state = makeSchedulerState({
+    playerNames: ["Ava", "Ben", "Cora", "Drew"],
+    sessionId: "games-first",
+    tableCount: 1,
+  });
+  const sessionId = "games-first";
+  const pairings = state.pairingsBySession.get(sessionId) ?? [];
+  const [ava, ben, cora, drew] = state.players.map((player) => player.id);
+
+  state.sessionEncountersBySession.set(sessionId, [
+    {
+      completed_at: "2026-03-19T19:10:00Z",
+      encounter_number: 1,
+      id: "enc-games-1",
+      max_games: 3,
+      outcome: "player1_win",
+      pairing_id: findPairing(pairings, ava, ben).id,
+      player1_id: ava,
+      player1_name: "Ava",
+      player1_rating_after: null,
+      player1_rating_before: null,
+      player2_id: ben,
+      player2_name: "Ben",
+      player2_rating_after: null,
+      player2_rating_before: null,
+      recorded_by_user_id: null,
+      session_id: sessionId,
+      started_at: "2026-03-19T19:08:00Z",
+      started_by_user_id: null,
+      table_number: 1,
+      target_wins: 2,
+      winner_player_id: ava,
+    },
+    {
+      completed_at: "2026-03-19T19:20:00Z",
+      encounter_number: 2,
+      id: "enc-games-2",
+      max_games: 3,
+      outcome: "player1_win",
+      pairing_id: findPairing(pairings, ava, ben).id,
+      player1_id: ava,
+      player1_name: "Ava",
+      player1_rating_after: null,
+      player1_rating_before: null,
+      player2_id: ben,
+      player2_name: "Ben",
+      player2_rating_after: null,
+      player2_rating_before: null,
+      recorded_by_user_id: null,
+      session_id: sessionId,
+      started_at: "2026-03-19T19:18:00Z",
+      started_by_user_id: null,
+      table_number: 1,
+      target_wins: 2,
+      winner_player_id: ava,
+    },
+  ]);
+  rebuildAllDerivedState(state);
+
+  findPairing(pairings, ava, ben).completed_count = 0;
+  findPairing(pairings, cora, drew).completed_count = 1;
+  findPairing(pairings, ava, cora).completed_count = 3;
+  findPairing(pairings, ava, drew).completed_count = 3;
+  findPairing(pairings, ben, cora).completed_count = 3;
+  findPairing(pairings, ben, drew).completed_count = 3;
+
+  const suggestions = listSessionSuggestions(state, sessionId);
+
+  expect(suggestions[0]?.pairing_id).toBe(findPairing(pairings, cora, drew).id);
+});
+
+test("scheduler uses wait fairness after game and pair fairness ties", async () => {
   const state = makeSchedulerState({
     playerNames: ["Ava", "Ben", "Cora", "Drew"],
     sessionId: "wait-fairness",
@@ -1564,6 +1715,54 @@ test("scheduler uses wait fairness before game-count and recency ties", async ()
   const suggestions = listSessionSuggestions(state, sessionId);
 
   expect(suggestions[0]?.pairing_id).toBe(findPairing(pairings, ava, ben).id);
+});
+
+test("scheduler ignores Elo gaps when Elo-aware scheduling is off", async () => {
+  const state = makeSchedulerState({
+    eloAwareScheduling: false,
+    playerNames: ["Ava", "Ben", "Cora", "Drew"],
+    sessionId: "elo-off",
+    tableCount: 2,
+  });
+  const sessionId = "elo-off";
+  const [ava, ben, cora, drew] = state.players;
+  ava.current_rating = 1600;
+  ben.current_rating = 1200;
+  cora.current_rating = 1580;
+  drew.current_rating = 1180;
+
+  const assignments = listSessionAssignments(state, sessionId);
+  const picked = assignments.map((assignment) => assignment.pairing_id).sort();
+  const pairings = state.pairingsBySession.get(sessionId) ?? [];
+
+  expect(picked).toEqual([
+    findPairing(pairings, ava.id, ben.id).id,
+    findPairing(pairings, cora.id, drew.id).id,
+  ].sort());
+});
+
+test("scheduler prefers smaller Elo gaps when Elo-aware scheduling is on", async () => {
+  const state = makeSchedulerState({
+    eloAwareScheduling: true,
+    playerNames: ["Ava", "Ben", "Cora", "Drew"],
+    sessionId: "elo-on",
+    tableCount: 2,
+  });
+  const sessionId = "elo-on";
+  const [ava, ben, cora, drew] = state.players;
+  ava.current_rating = 1600;
+  ben.current_rating = 1200;
+  cora.current_rating = 1580;
+  drew.current_rating = 1180;
+
+  const assignments = listSessionAssignments(state, sessionId);
+  const picked = assignments.map((assignment) => assignment.pairing_id).sort();
+  const pairings = state.pairingsBySession.get(sessionId) ?? [];
+
+  expect(picked).toEqual([
+    findPairing(pairings, ava.id, cora.id).id,
+    findPairing(pairings, ben.id, drew.id).id,
+  ].sort());
 });
 
 test("scheduler uses wait_started_at as the baseline for late joins and resumed players", async () => {
@@ -1675,33 +1874,6 @@ test("mock roster edits enforce duplicate, completed-session, and active-encount
 
   const blocked = setSessionPlayerStatusInState(state, sessionId, ava, "paused");
   expect(blocked.error).toBe("player has active encounter");
-});
-
-test("scheduler breaks equal-repeat ties by older rematch separation", async () => {
-  const state = makeSchedulerState({
-    playerNames: ["Ava", "Ben", "Cora"],
-    sessionId: "recency-tie",
-    tableCount: 1,
-  });
-  const sessionId = "recency-tie";
-  const pairings = state.pairingsBySession.get(sessionId) ?? [];
-  const [ava, ben, cora] = state.players.map((player) => player.id);
-
-  const avaBen = findPairing(pairings, ava, ben);
-  avaBen.completed_count = 1;
-  avaBen.last_completed_at = "2026-03-19T19:25:00Z";
-
-  const avaCora = findPairing(pairings, ava, cora);
-  avaCora.completed_count = 1;
-  avaCora.last_completed_at = "2026-03-19T19:05:00Z";
-
-  const benCora = findPairing(pairings, ben, cora);
-  benCora.completed_count = 1;
-  benCora.last_completed_at = "2026-03-19T19:15:00Z";
-
-  const suggestions = listSessionSuggestions(state, sessionId);
-
-  expect(suggestions[0]?.pairing_id).toBe(avaCora.id);
 });
 
 test("scheduler keeps pairs on their previous tables when the plan is fixed", async () => {
@@ -1827,6 +1999,7 @@ test("expected next by table matches the next suggestion after that table finish
       completed_at: encounter.completed_at!,
       outcome: encounter.outcome!,
     })),
+    eloAwareScheduling: state.sessions.find((entry) => entry.id === sessionId)?.elo_aware_scheduling ?? false,
     players: state.sessionPlayersBySession.get(sessionId) ?? [],
     tables: sessionTables(state, sessionId).map((table) => ({
       ...table,
@@ -1863,6 +2036,7 @@ test("admin can sign in from the public floor and create a live session", async 
   await page.getByText("New session", { exact: true }).click();
   await page.getByPlaceholder("YYYY-MM-DD").fill("Wednesday Ladder");
   await page.getByPlaceholder("1").fill("1");
+  await page.getByText("Off", { exact: true }).click();
   await page.getByText("Leo", { exact: true }).click();
   await page.getByText("Mia", { exact: true }).click();
   await page.getByText("Noah", { exact: true }).click();
@@ -1873,6 +2047,9 @@ test("admin can sign in from the public floor and create a live session", async 
   await page.waitForURL("**/sessions/session-3");
   await expect(page.getByText("Wednesday Ladder", { exact: true }).last()).toBeVisible();
   await expect(page.getByText(/Tables$/).last()).toBeVisible();
+  await expect(page.getByText("Elo-aware scheduling: On", { exact: true })).toBeVisible();
+  await page.getByText("Turn off", { exact: true }).click();
+  await expect(page.getByText("Elo-aware scheduling: Off", { exact: true })).toBeVisible();
 });
 
 test("admin can add a roster player and pause then resume them in a live session", async ({ page }) => {
@@ -1904,7 +2081,7 @@ test("admin can add a roster player and pause then resume them in a live session
   await expect(page.getByText("4 players · 1 tables · 0 live", { exact: true })).toBeVisible();
 
   await page.goto("/sessions/session-live");
-  await expect(page.getByText("Zoe", { exact: true })).toBeVisible();
+  await expect(page.getByText("Zoe", { exact: true }).first()).toBeVisible();
 
   const paused = await callMockRpc(page, "set_session_player_status", {
     p_player_id: "player-zoe",
@@ -1924,7 +2101,7 @@ test("admin can add a roster player and pause then resume them in a live session
   await page.goto("/sessions");
   await expect(page.getByText("4 players · 1 tables · 0 live", { exact: true })).toBeVisible();
   await page.goto("/sessions/session-live");
-  await expect(page.getByText("Zoe", { exact: true })).toBeVisible();
+  await expect(page.getByText("Zoe", { exact: true }).first()).toBeVisible();
 });
 
 test("admin can reset all session history from the players tab", async ({ page }) => {

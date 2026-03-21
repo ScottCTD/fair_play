@@ -92,35 +92,34 @@ For this project, “deploying Supabase” means:
 
 ## 8. Deploy Expo Web
 
-Install and authenticate EAS CLI:
+Authenticate with EAS CLI via `npx`:
 
 ```bash
-npm install -g eas-cli
-eas login
+npx eas-cli@latest login
 ```
 
 Initialize EAS once inside `frontend/`:
 
 ```bash
-eas init
+npx eas-cli@latest init
 ```
 
 Push the same Supabase values you use locally (see §5) to EAS production. From `frontend/`:
 
 ```bash
-eas env:push production --path .env
+npx eas-cli@latest env:push production --path .env
 ```
 
 **Check it:** from `frontend/`, list what EAS stored for production:
 
 ```bash
-eas env:list production
+npx eas-cli@latest env:list production
 ```
 
 You should see `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Confirm the URL matches `frontend/.env` character-for-character. To inspect one name:
 
 ```bash
-eas env:get production --variable-name EXPO_PUBLIC_SUPABASE_URL
+npx eas-cli@latest env:get production --variable-name EXPO_PUBLIC_SUPABASE_URL
 ```
 
 You can also open **expo.dev** → your account → the project → **Environment variables** and confirm the same names exist for **production**.
@@ -132,7 +131,7 @@ Build and deploy the static web app:
 ```bash
 cd frontend
 npx expo export --platform web -c
-eas deploy --environment production
+npx eas-cli@latest deploy --environment production
 ```
 
 Use **`-c` (`--clear`)** so Metro does not reuse an old bundle where `EXPO_PUBLIC_*` was inlined—for example after **`npm run export:web:test`**, which sets `https://example.supabase.co` and a dummy key. If `rg 'example\\.supabase\\.co' dist` prints a match, your `.env` files can still be correct; clear the cache and export again.
@@ -144,15 +143,15 @@ Important: Expo documents that `EXPO_PUBLIC_` variables are inlined when you exp
 Inside `frontend/`:
 
 ```bash
-eas build --platform ios --profile production
-eas build --platform android --profile production
+npx eas-cli@latest build --platform ios --profile production
+npx eas-cli@latest build --platform android --profile production
 ```
 
 When the builds are ready, submit them:
 
 ```bash
-eas submit --platform ios --latest
-eas submit --platform android --latest
+npx eas-cli@latest submit --platform ios --latest
+npx eas-cli@latest submit --platform android --latest
 ```
 
 You will still need:
@@ -168,6 +167,6 @@ You will still need:
 - first admin bootstrapped
 - `EXPO_PUBLIC_SUPABASE_URL` set for local and production
 - `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` set for local and production
-- `eas init` completed
+- `npx eas-cli@latest init` completed
 - a successful `npm run typecheck`
-- at least one successful `eas build`
+- at least one successful `npx eas-cli@latest build`
