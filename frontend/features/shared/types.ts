@@ -12,6 +12,12 @@ export type SessionStatus = "active" | "completed" | "cancelled";
 export type EncounterOutcome = "player1_win" | "player2_win" | "void";
 export type SessionRosterPlayerStatus = "present" | "paused";
 
+export type SessionEncounterGameRow = {
+  game_number: number;
+  winner_player_id: string | null;
+  completed_at: string | null;
+};
+
 export type ProfileRow = {
   id: string;
   email: string;
@@ -94,6 +100,9 @@ export type SessionTableRow = {
   started_at: string | null;
   started_by_user_id: string | null;
   is_active: boolean;
+  games: SessionEncounterGameRow[];
+  player1_game_wins: number;
+  player2_game_wins: number;
 };
 
 export type SessionSuggestionRow = {
@@ -144,6 +153,9 @@ export type SessionEncounterRow = {
   player1_rating_after: number | null;
   player2_rating_before: number | null;
   player2_rating_after: number | null;
+  games: SessionEncounterGameRow[];
+  player1_game_wins: number;
+  player2_game_wins: number;
 };
 
 export type SessionDetail = {

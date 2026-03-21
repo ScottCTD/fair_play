@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { deriveEncounterSeriesState } from "../features/sessions/encounter-games";
 import { buildExpectedNextByTable } from "../features/sessions/session-expected-later";
 
 const SUPABASE_URL_PATTERN = /^https:\/\/[^/]+\.supabase\.co\/.*$/;
@@ -59,9 +60,16 @@ type SessionPairing = {
 
 type EncounterOutcome = "player1_win" | "player2_win" | "void";
 
+type SessionEncounterGame = {
+  completed_at: string | null;
+  game_number: number;
+  winner_player_id: string | null;
+};
+
 type SessionEncounter = {
   completed_at: string | null;
   encounter_number: number;
+  games: SessionEncounterGame[];
   id: string;
   max_games: number;
   outcome: EncounterOutcome | null;
@@ -80,6 +88,8 @@ type SessionEncounter = {
   started_by_user_id: string | null;
   table_number: number;
   target_wins: number;
+  player1_game_wins: number;
+  player2_game_wins: number;
   winner_player_id: string | null;
 };
 
@@ -90,8 +100,10 @@ type SessionTable = {
   max_games: number | null;
   pairing_id: string | null;
   player1_id: string | null;
+  player1_game_wins: number;
   player1_name: string | null;
   player2_id: string | null;
+  player2_game_wins: number;
   player2_name: string | null;
   session_id: string;
   started_at: string | null;
@@ -99,6 +111,7 @@ type SessionTable = {
   table_name: string;
   table_number: number;
   target_wins: number | null;
+  games: SessionEncounterGame[];
 };
 
 type SessionSuggestion = {
@@ -416,15 +429,34 @@ function rebuildPlayerStats(state: AppState) {
     if (encounter.outcome === "void") {
       encounter.player1_rating_after = left.current_rating;
       encounter.player2_rating_after = right.current_rating;
+      encounter.player1_game_wins = 0;
+      encounter.player2_game_wins = 0;
       continue;
     }
 
-    const scoreLeft = encounter.outcome === "player1_win" ? 1 : 0;
-    const [nextLeft, nextRight] = eloAfter(left.current_rating, right.current_rating, scoreLeft);
+    let nextLeft = left.current_rating;
+    let nextRight = right.current_rating;
+    let player1GameWins = 0;
+    let player2GameWins = 0;
+
+    for (const game of encounter.games) {
+      if (game.winner_player_id === encounter.player1_id) {
+        player1GameWins += 1;
+      } else if (game.winner_player_id === encounter.player2_id) {
+        player2GameWins += 1;
+      } else {
+        continue;
+      }
+
+      [nextLeft, nextRight] = eloAfter(nextLeft, nextRight, game.winner_player_id === encounter.player1_id ? 1 : 0);
+    }
+
     left.current_rating = nextLeft;
     right.current_rating = nextRight;
     left.played_count += 1;
     right.played_count += 1;
+    encounter.player1_game_wins = player1GameWins;
+    encounter.player2_game_wins = player2GameWins;
 
     if (encounter.outcome === "player1_win") {
       left.wins_count += 1;
@@ -894,12 +926,15 @@ function sessionTables(state: AppState, sessionId: string): SessionTable[] {
     return {
       encounter_id: encounter?.id ?? null,
       encounter_number: encounter?.encounter_number ?? null,
+      games: encounter?.games ?? [],
       is_active: Boolean(encounter),
       max_games: encounter?.max_games ?? null,
       pairing_id: encounter?.pairing_id ?? null,
       player1_id: encounter?.player1_id ?? null,
+      player1_game_wins: encounter?.player1_game_wins ?? 0,
       player1_name: encounter?.player1_name ?? null,
       player2_id: encounter?.player2_id ?? null,
+      player2_game_wins: encounter?.player2_game_wins ?? 0,
       player2_name: encounter?.player2_name ?? null,
       session_id: sessionId,
       started_at: encounter?.started_at ?? null,
@@ -981,6 +1016,11 @@ function makeInitialState(adminProfile: Profile = makeAdminProfile()): AppState 
   const liveEncounter: SessionEncounter = {
     completed_at: "2026-03-19T19:15:00Z",
     encounter_number: 1,
+    games: [
+      { completed_at: "2026-03-19T19:11:00Z", game_number: 1, winner_player_id: "player-leo" },
+      { completed_at: "2026-03-19T19:13:00Z", game_number: 2, winner_player_id: "player-mia" },
+      { completed_at: "2026-03-19T19:15:00Z", game_number: 3, winner_player_id: "player-leo" },
+    ],
     id: "enc-live-1",
     max_games: 3,
     outcome: "player1_win",
@@ -999,12 +1039,15 @@ function makeInitialState(adminProfile: Profile = makeAdminProfile()): AppState 
     started_by_user_id: adminProfile.id,
     table_number: 1,
     target_wins: 2,
+    player1_game_wins: 2,
+    player2_game_wins: 1,
     winner_player_id: "player-leo",
   };
 
   const archivedEncounter: SessionEncounter = {
     completed_at: "2026-03-12T19:30:00Z",
     encounter_number: 1,
+    games: [],
     id: "enc-archive-1",
     max_games: 1,
     outcome: "void",
@@ -1023,6 +1066,8 @@ function makeInitialState(adminProfile: Profile = makeAdminProfile()): AppState 
     started_by_user_id: adminProfile.id,
     table_number: 1,
     target_wins: 1,
+    player1_game_wins: 0,
+    player2_game_wins: 0,
     winner_player_id: null,
   };
 
@@ -1425,6 +1470,7 @@ async function mockClubApi(page: Page, adminProfile: Profile = makeAdminProfile(
       const encounter: SessionEncounter = {
         completed_at: null,
         encounter_number: encounterNumber,
+        games: [],
         id: `enc-${encounterNumber}`,
         max_games: body.p_max_games ?? session.default_max_games,
         outcome: null,
@@ -1443,6 +1489,8 @@ async function mockClubApi(page: Page, adminProfile: Profile = makeAdminProfile(
         started_by_user_id: null,
         table_number: body.p_table_number,
         target_wins: body.p_target_wins ?? session.default_target_wins,
+        player1_game_wins: 0,
+        player2_game_wins: 0,
         winner_player_id: null,
       };
       state.sessionEncountersBySession.set(body.p_session_id, [
@@ -1467,32 +1515,69 @@ async function mockClubApi(page: Page, adminProfile: Profile = makeAdminProfile(
     if (url.pathname === "/rest/v1/rpc/record_session_encounter" || url.pathname === "/rest/v1/rpc/correct_session_encounter") {
       const body = request.postDataJSON() as {
         p_encounter_id: string;
+        p_games: Array<string | null>;
+        p_is_void?: boolean;
         p_max_games: number | null;
-        p_outcome: string;
         p_reason?: string | null;
         p_target_wins: number | null;
-        p_winner_player_id: string | null;
       };
-      if (!["player1_win", "player2_win", "void"].includes(body.p_outcome)) {
-        await fulfillJson(route, { error: "invalid encounter outcome" });
-        return;
-      }
       const encounter = [...state.sessionEncountersBySession.values()].flat().find((entry) => entry.id === body.p_encounter_id);
       if (!encounter) {
         await fulfillJson(route, { error: "encounter not found" });
         return;
       }
-      encounter.outcome = body.p_outcome as EncounterOutcome;
-      encounter.winner_player_id = body.p_outcome === "player1_win"
-        ? encounter.player1_id
-        : body.p_outcome === "player2_win"
-          ? encounter.player2_id
-          : null;
       encounter.max_games = body.p_max_games ?? encounter.max_games;
       encounter.target_wins = body.p_target_wins ?? encounter.target_wins;
       encounter.recorded_by_user_id = null;
-      if (url.pathname === "/rest/v1/rpc/record_session_encounter") {
-        encounter.completed_at = "2026-03-20T20:05:00Z";
+
+      if (!body.p_is_void) {
+        const invalidWinner = (body.p_games ?? []).find(
+          (winnerPlayerId) =>
+            winnerPlayerId !== null && winnerPlayerId !== encounter.player1_id && winnerPlayerId !== encounter.player2_id
+        );
+        if (invalidWinner) {
+          await fulfillJson(route, { error: "game winner must match one of the encounter players" });
+          return;
+        }
+      }
+
+      if (body.p_is_void) {
+        encounter.games = [];
+        encounter.player1_game_wins = 0;
+        encounter.player2_game_wins = 0;
+        encounter.outcome = "void";
+        encounter.winner_player_id = null;
+        if (url.pathname === "/rest/v1/rpc/record_session_encounter") {
+          encounter.completed_at = "2026-03-20T20:05:00Z";
+        }
+      } else {
+        encounter.games = (body.p_games ?? []).map((winnerPlayerId, index) => ({
+          completed_at: winnerPlayerId ? `2026-03-20T20:0${Math.min(index + 3, 9)}:00Z` : null,
+          game_number: index + 1,
+          winner_player_id: winnerPlayerId,
+        })).filter((game) => game.winner_player_id !== null);
+
+        const seriesState = deriveEncounterSeriesState({
+          games: (body.p_games ?? []).map((winnerPlayerId, index) => ({
+            completed_at: winnerPlayerId ? `2026-03-20T20:0${Math.min(index + 3, 9)}:00Z` : null,
+            game_number: index + 1,
+            winner_player_id: winnerPlayerId,
+          })),
+          player1Id: encounter.player1_id,
+          player2Id: encounter.player2_id,
+          targetWins: encounter.target_wins,
+        });
+        encounter.player1_game_wins = seriesState.player1Wins;
+        encounter.player2_game_wins = seriesState.player2Wins;
+        encounter.outcome = seriesState.winnerPlayerId === encounter.player1_id
+          ? "player1_win"
+          : seriesState.winnerPlayerId === encounter.player2_id
+            ? "player2_win"
+            : null;
+        encounter.winner_player_id = seriesState.winnerPlayerId;
+        if (url.pathname === "/rest/v1/rpc/record_session_encounter") {
+          encounter.completed_at = encounter.outcome ? "2026-03-20T20:05:00Z" : null;
+        }
       }
       rebuildAllDerivedState(state);
       await fulfillJson(route, {
@@ -1541,49 +1626,49 @@ test("public visitor lands on sessions and can run the floor", async ({ page }) 
   await page.getByText(/Use AC1/i).first().click();
   await expect(page.getByText("AC1", { exact: true }).first()).toBeVisible();
   await expect(page.getByText(/Expected Next/i)).toBeVisible();
-  await page.getByText("Void", { exact: true }).click();
+  await page.getByText("Void series", { exact: true }).click();
   await expect(page.getByText("Void", { exact: true }).first()).toBeVisible();
 
-  await page.getByText("Correct result", { exact: true }).click();
+  await page.getByText("Correct result", { exact: true }).first().click();
   await page.getByPlaceholder("Mistyped winner, table replayed, etc.").fill("Recorded as void by mistake");
-  await page.getByText("Leo won", { exact: true }).last().click();
+  await page.getByText("Win", { exact: true }).first().click();
+  await page.getByText("Win", { exact: true }).nth(1).click();
+  await page.getByText("Save correction", { exact: true }).click();
 
   await expect(page.getByText("Leo won", { exact: true }).first()).toBeVisible();
 });
 
-test("record and correct encounter RPCs reject tie outcomes", async ({ page }) => {
+test("record and correct encounter RPCs reject invalid game winners", async ({ page }) => {
   await mockClubApi(page);
 
   const recordResult = await page.evaluate(async () => {
     const response = await fetch("https://mock.supabase.co/rest/v1/rpc/record_session_encounter", {
       body: JSON.stringify({
         p_encounter_id: "enc-live-1",
+        p_games: ["tie", null, null],
         p_max_games: 3,
-        p_outcome: "tie",
         p_target_wins: 2,
-        p_winner_player_id: null,
       }),
       method: "POST",
     });
     return response.json();
   });
-  expect(recordResult).toEqual(expect.objectContaining({ error: "invalid encounter outcome" }));
+  expect(recordResult).toEqual(expect.objectContaining({ error: "game winner must match one of the encounter players" }));
 
   const correctResult = await page.evaluate(async () => {
     const response = await fetch("https://mock.supabase.co/rest/v1/rpc/correct_session_encounter", {
       body: JSON.stringify({
         p_encounter_id: "enc-live-1",
+        p_games: ["tie", null, null],
         p_max_games: 3,
-        p_outcome: "tie",
         p_reason: "legacy tie",
         p_target_wins: 2,
-        p_winner_player_id: null,
       }),
       method: "POST",
     });
     return response.json();
   });
-  expect(correctResult).toEqual(expect.objectContaining({ error: "invalid encounter outcome" }));
+  expect(correctResult).toEqual(expect.objectContaining({ error: "game winner must match one of the encounter players" }));
 });
 
 test("scheduler chooses the fairest joint plan across open tables", async () => {
@@ -1626,6 +1711,10 @@ test("scheduler keeps underplayed players ahead of lower-repeat pairs", async ()
     {
       completed_at: "2026-03-19T19:10:00Z",
       encounter_number: 1,
+      games: [
+        { completed_at: "2026-03-19T19:09:00Z", game_number: 1, winner_player_id: ava },
+        { completed_at: "2026-03-19T19:10:00Z", game_number: 2, winner_player_id: ava },
+      ],
       id: "enc-games-1",
       max_games: 3,
       outcome: "player1_win",
@@ -1644,11 +1733,17 @@ test("scheduler keeps underplayed players ahead of lower-repeat pairs", async ()
       started_by_user_id: null,
       table_number: 1,
       target_wins: 2,
+      player1_game_wins: 2,
+      player2_game_wins: 0,
       winner_player_id: ava,
     },
     {
       completed_at: "2026-03-19T19:20:00Z",
       encounter_number: 2,
+      games: [
+        { completed_at: "2026-03-19T19:19:00Z", game_number: 1, winner_player_id: ava },
+        { completed_at: "2026-03-19T19:20:00Z", game_number: 2, winner_player_id: ava },
+      ],
       id: "enc-games-2",
       max_games: 3,
       outcome: "player1_win",
@@ -1667,6 +1762,8 @@ test("scheduler keeps underplayed players ahead of lower-repeat pairs", async ()
       started_by_user_id: null,
       table_number: 1,
       target_wins: 2,
+      player1_game_wins: 2,
+      player2_game_wins: 0,
       winner_player_id: ava,
     },
   ]);
@@ -1698,6 +1795,7 @@ test("scheduler uses wait fairness after game and pair fairness ties", async () 
     {
       completed_at: "2026-03-19T19:20:00Z",
       encounter_number: 1,
+      games: [],
       id: "enc-wait-1",
       max_games: 3,
       outcome: "void",
@@ -1716,6 +1814,8 @@ test("scheduler uses wait fairness after game and pair fairness ties", async () 
       started_by_user_id: null,
       table_number: 1,
       target_wins: 2,
+      player1_game_wins: 0,
+      player2_game_wins: 0,
       winner_player_id: null,
     },
   ]);
@@ -1858,6 +1958,7 @@ test("mock roster edits enforce duplicate, completed-session, and active-encount
     {
       completed_at: null,
       encounter_number: 1,
+      games: [],
       id: "enc-roster-guards-1",
       max_games: 3,
       outcome: null,
@@ -1876,6 +1977,8 @@ test("mock roster edits enforce duplicate, completed-session, and active-encount
       started_by_user_id: null,
       table_number: 1,
       target_wins: 2,
+      player1_game_wins: 0,
+      player2_game_wins: 0,
       winner_player_id: null,
     },
   ]);
@@ -1905,6 +2008,7 @@ test("scheduler keeps pairs on their previous tables when the plan is fixed", as
     {
       completed_at: "2026-03-19T19:10:00Z",
       encounter_number: 1,
+      games: [],
       id: "enc-table-1",
       max_games: 3,
       outcome: "void",
@@ -1923,11 +2027,14 @@ test("scheduler keeps pairs on their previous tables when the plan is fixed", as
       started_by_user_id: null,
       table_number: 1,
       target_wins: 2,
+      player1_game_wins: 0,
+      player2_game_wins: 0,
       winner_player_id: null,
     },
     {
       completed_at: "2026-03-19T19:11:00Z",
       encounter_number: 2,
+      games: [],
       id: "enc-table-2",
       max_games: 3,
       outcome: "void",
@@ -1946,6 +2053,8 @@ test("scheduler keeps pairs on their previous tables when the plan is fixed", as
       started_by_user_id: null,
       table_number: 2,
       target_wins: 2,
+      player1_game_wins: 0,
+      player2_game_wins: 0,
       winner_player_id: null,
     },
   ]);
@@ -1979,6 +2088,7 @@ test("expected next by table matches the next suggestion after that table finish
     {
       completed_at: null,
       encounter_number: 1,
+      games: [],
       id: "enc-expected-later-1",
       max_games: 3,
       outcome: null,
@@ -1997,6 +2107,8 @@ test("expected next by table matches the next suggestion after that table finish
       started_by_user_id: null,
       table_number: 1,
       target_wins: 2,
+      player1_game_wins: 0,
+      player2_game_wins: 0,
       winner_player_id: null,
     },
   ]);
@@ -2017,7 +2129,13 @@ test("expected next by table matches the next suggestion after that table finish
     {
       ...state.sessionEncountersBySession.get(sessionId)?.[0]!,
       completed_at: "2026-03-19T19:25:00Z",
+      games: [
+        { completed_at: "2026-03-19T19:22:00Z", game_number: 1, winner_player_id: ava },
+        { completed_at: "2026-03-19T19:25:00Z", game_number: 2, winner_player_id: ava },
+      ],
       outcome: "player1_win",
+      player1_game_wins: 2,
+      player2_game_wins: 0,
       winner_player_id: ava,
     },
   ]);

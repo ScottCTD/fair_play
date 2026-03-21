@@ -16,9 +16,11 @@ import type { EncounterOutcome } from "@/features/shared/types";
 
 type EncounterResultNames = {
   outcome: EncounterOutcome | null;
+  player1_game_wins?: number;
   winner_player_id: string | null;
   player1_id: string;
   player1_name: string;
+  player2_game_wins?: number;
   player2_id: string;
   player2_name: string;
 };
@@ -87,6 +89,10 @@ export function formatEncounterResultStatus(encounter: EncounterResultNames) {
     return `${encounter.player2_name} won`;
   }
   return "Pending";
+}
+
+export function formatEncounterScoreline(player1GameWins: number, player2GameWins: number) {
+  return `${player1GameWins}-${player2GameWins}`;
 }
 
 export function formatRatingDelta(value: number | null) {

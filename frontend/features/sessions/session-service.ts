@@ -32,9 +32,10 @@ Supabase writes:
 
 import { fetchWithCache } from "@/lib/cache";
 import { supabase } from "@/lib/supabase";
+import { parseSessionEncounterGames } from "@/features/sessions/encounter-games";
 import type {
-  EncounterOutcome,
   SessionDetail,
+  SessionEncounterGameRow,
   SessionEncounterRow,
   SessionRosterPlayerRow,
   SessionRosterPlayerStatus,
@@ -43,6 +44,28 @@ import type {
   SessionTableSuggestionRow,
   SessionTableRow,
 } from "@/features/shared/types";
+
+function normalizeEncounterGames(value: unknown): SessionEncounterGameRow[] {
+  return parseSessionEncounterGames(value);
+}
+
+function normalizeSessionTableRow(row: Record<string, unknown>) {
+  return {
+    ...row,
+    games: normalizeEncounterGames(row.games),
+    player1_game_wins: Number(row.player1_game_wins ?? 0),
+    player2_game_wins: Number(row.player2_game_wins ?? 0),
+  } as SessionTableRow;
+}
+
+function normalizeSessionEncounterRow(row: Record<string, unknown>) {
+  return {
+    ...row,
+    games: normalizeEncounterGames(row.games),
+    player1_game_wins: Number(row.player1_game_wins ?? 0),
+    player2_game_wins: Number(row.player2_game_wins ?? 0),
+  } as SessionEncounterRow;
+}
 
 export async function listSessions() {
   return fetchWithCache({
@@ -81,14 +104,14 @@ export async function getSessionDetail(sessionId: string): Promise<SessionDetail
     supabase
       .from("session_tables_view")
       .select(
-        "session_id, table_number, table_name, encounter_id, pairing_id, encounter_number, player1_id, player1_name, player2_id, player2_name, target_wins, max_games, started_at, started_by_user_id, is_active"
+        "session_id, table_number, table_name, encounter_id, pairing_id, encounter_number, player1_id, player1_name, player2_id, player2_name, target_wins, max_games, started_at, started_by_user_id, is_active, games, player1_game_wins, player2_game_wins"
       )
       .eq("session_id", sessionId)
       .order("table_number", { ascending: true }),
     supabase
       .from("session_completed_encounters_view")
       .select(
-        "id, session_id, pairing_id, encounter_number, table_number, player1_id, player1_name, player2_id, player2_name, target_wins, max_games, outcome, winner_player_id, started_at, completed_at, recorded_by_user_id, player1_rating_before, player1_rating_after, player2_rating_before, player2_rating_after"
+        "id, session_id, pairing_id, encounter_number, table_number, player1_id, player1_name, player2_id, player2_name, target_wins, max_games, outcome, winner_player_id, started_at, completed_at, recorded_by_user_id, player1_rating_before, player1_rating_after, player2_rating_before, player2_rating_after, games, player1_game_wins, player2_game_wins"
       )
       .eq("session_id", sessionId)
       .order("completed_at", { ascending: false }),
@@ -122,10 +145,10 @@ export async function getSessionDetail(sessionId: string): Promise<SessionDetail
   return {
     session: sessionResult.data as SessionSummaryRow,
     players: (playersResult.data ?? []) as SessionRosterPlayerRow[],
-    tables: (tablesResult.data ?? []) as SessionTableRow[],
+    tables: (tablesResult.data ?? []).map((row) => normalizeSessionTableRow(row as Record<string, unknown>)),
     suggestions: (suggestionsResult.data ?? []) as SessionSuggestionRow[],
     tableSuggestions: (tableSuggestionsResult.data ?? []) as SessionTableSuggestionRow[],
-    completedEncounters: (completedResult.data ?? []) as SessionEncounterRow[],
+    completedEncounters: (completedResult.data ?? []).map((row) => normalizeSessionEncounterRow(row as Record<string, unknown>)),
   };
 }
 
@@ -272,21 +295,21 @@ export async function renameSessionTable({
 
 export async function recordSessionEncounter({
   encounterId,
+  games,
+  isVoid,
   maxGames,
-  outcome,
   targetWins,
-  winnerPlayerId,
 }: {
   encounterId: string;
+  games: Array<string | null>;
+  isVoid?: boolean;
   maxGames?: number;
-  outcome: EncounterOutcome;
   targetWins?: number;
-  winnerPlayerId?: string | null;
 }) {
   const { error } = await supabase.rpc("record_session_encounter", {
     p_encounter_id: encounterId,
-    p_outcome: outcome,
-    p_winner_player_id: winnerPlayerId ?? null,
+    p_games: games,
+    p_is_void: isVoid ?? false,
     p_target_wins: targetWins ?? null,
     p_max_games: maxGames ?? null,
   });
@@ -298,23 +321,23 @@ export async function recordSessionEncounter({
 
 export async function correctSessionEncounter({
   encounterId,
+  games,
+  isVoid,
   maxGames,
-  outcome,
   reason,
   targetWins,
-  winnerPlayerId,
 }: {
   encounterId: string;
+  games: Array<string | null>;
+  isVoid?: boolean;
   maxGames?: number;
-  outcome: EncounterOutcome;
   reason?: string;
   targetWins?: number;
-  winnerPlayerId?: string | null;
 }) {
   const { error } = await supabase.rpc("correct_session_encounter", {
     p_encounter_id: encounterId,
-    p_outcome: outcome,
-    p_winner_player_id: winnerPlayerId ?? null,
+    p_games: games,
+    p_is_void: isVoid ?? false,
     p_reason: reason?.trim() || null,
     p_target_wins: targetWins ?? null,
     p_max_games: maxGames ?? null,
