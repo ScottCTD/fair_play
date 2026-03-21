@@ -30,6 +30,7 @@ import {
   recordSessionEncounter,
   startSessionEncounter,
 } from "@/features/sessions/session-service";
+import { buildExpectedNextByTable } from "@/features/sessions/session-expected-later";
 import {
   formatEncounterResultStatus,
   formatRatingDelta,
@@ -43,8 +44,8 @@ import type {
   EncounterOutcome,
   SessionEncounterRow,
   SessionSuggestionRow,
-  SessionSummaryRow,
   SessionTableRow,
+  SessionTableSuggestionRow,
 } from "@/features/shared/types";
 
 const FORMAT_OPTIONS = [
@@ -52,10 +53,6 @@ const FORMAT_OPTIONS = [
   { label: "BO3", targetWins: 2, maxGames: 3 },
   { label: "BO5", targetWins: 3, maxGames: 5 },
 ] as const;
-
-function formatCoverage(session: SessionSummaryRow) {
-  return `${session.covered_pair_count}/${session.unique_pair_count} pairs covered`;
-}
 
 function confirmArchiveSession(onConfirm: () => void) {
   const message = "You can only end the session when every table is clear.";
@@ -67,11 +64,6 @@ function confirmArchiveSession(onConfirm: () => void) {
     { text: "Cancel", style: "cancel" },
     { text: "End session", style: "destructive", onPress: onConfirm },
   ]);
-}
-
-function suggestionSubtitle(suggestion: SessionSuggestionRow) {
-  if (suggestion.completed_count === 0) return "Fresh pair";
-  return `Repeat #${suggestion.completed_count + 1}`;
 }
 
 function defaultTableLabel(tableNumber: number) {
@@ -92,7 +84,7 @@ function FormatButtons({
   selectedLabel: (typeof FORMAT_OPTIONS)[number]["label"];
 }) {
   return (
-    <View className="flex-row flex-wrap gap-2">
+    <View className="flex-row gap-1 shrink-0">
       {FORMAT_OPTIONS.map((option) => {
         const selected = option.label === selectedLabel;
         return (
@@ -101,12 +93,12 @@ function FormatButtons({
             disabled={disabled}
             onPress={() => onSelect(option.label)}
             className={[
-              "px-3 py-2 rounded-xl border",
+              "px-2 py-1 rounded-lg border",
               selected ? "bg-brand-soft border-brand" : "bg-surface-raised border-border",
               disabled ? "opacity-40" : "",
             ].join(" ")}
           >
-            <Text className={selected ? "text-brand font-bold text-xs" : "text-text-secondary font-semibold text-xs"}>
+            <Text className={selected ? "text-brand font-bold text-[11px]" : "text-text-secondary font-semibold text-[11px]"}>
               {option.label}
             </Text>
           </Pressable>
@@ -122,6 +114,34 @@ function playerAccentStyle(playerId: string) {
     backgroundColor: `${color}18`,
     borderColor: `${color}55`,
     color,
+  };
+}
+
+function darkenHexColor(hexColor: string, amount = 0.18) {
+  const normalized = hexColor.replace("#", "");
+  if (normalized.length !== 6) {
+    return hexColor;
+  }
+
+  const toChannel = (startIndex: number) => {
+    const channel = Number.parseInt(normalized.slice(startIndex, startIndex + 2), 16);
+    return Math.max(0, Math.min(255, Math.round(channel * (1 - amount))));
+  };
+
+  const toHex = (value: number) => value.toString(16).padStart(2, "0");
+
+  return `#${toHex(toChannel(0))}${toHex(toChannel(2))}${toHex(toChannel(4))}`;
+}
+
+function winnerButtonStyle(playerId: string) {
+  const baseColor = getPlayerColor(playerId);
+  const backgroundColor = darkenHexColor(baseColor, 0.22);
+  const borderColor = darkenHexColor(baseColor, 0.32);
+  return {
+    backgroundColor,
+    borderColor,
+    iconColor: "#ffffff",
+    textColor: "#ffffff",
   };
 }
 
@@ -158,6 +178,66 @@ function MatchupPills({
   );
 }
 
+function OutcomeButtons({
+  disabled,
+  leftPlayerId,
+  leftPlayerName,
+  onSelect,
+  rightPlayerId,
+  rightPlayerName,
+}: {
+  disabled: boolean;
+  leftPlayerId: string | null;
+  leftPlayerName: string;
+  onSelect: (outcome: EncounterOutcome, winnerPlayerId?: string | null) => void;
+  rightPlayerId: string | null;
+  rightPlayerName: string;
+}) {
+  const leftWinnerStyle = leftPlayerId ? winnerButtonStyle(leftPlayerId) : null;
+  const rightWinnerStyle = rightPlayerId ? winnerButtonStyle(rightPlayerId) : null;
+
+  return (
+    <View className="flex-row flex-wrap gap-1.5">
+      <Pressable
+        disabled={disabled}
+        onPress={() => onSelect("player1_win", leftPlayerId)}
+        className={["px-2.5 py-1.5 rounded-lg border flex-row items-center gap-1", disabled ? "opacity-40" : ""].join(" ")}
+        style={leftWinnerStyle ? { backgroundColor: leftWinnerStyle.backgroundColor, borderColor: leftWinnerStyle.borderColor } : undefined}
+      >
+        <Feather name="arrow-up-right" size={12} color={leftWinnerStyle?.iconColor ?? "#ffffff"} />
+        <Text className="font-bold text-xs" style={leftWinnerStyle ? { color: leftWinnerStyle.textColor } : undefined}>
+          {leftPlayerName} won
+        </Text>
+      </Pressable>
+      <Pressable
+        disabled={disabled}
+        onPress={() => onSelect("player2_win", rightPlayerId)}
+        className={["px-2.5 py-1.5 rounded-lg border flex-row items-center gap-1", disabled ? "opacity-40" : ""].join(" ")}
+        style={rightWinnerStyle ? { backgroundColor: rightWinnerStyle.backgroundColor, borderColor: rightWinnerStyle.borderColor } : undefined}
+      >
+        <Feather name="arrow-up-right" size={12} color={rightWinnerStyle?.iconColor ?? "#ffffff"} />
+        <Text className="font-bold text-xs" style={rightWinnerStyle ? { color: rightWinnerStyle.textColor } : undefined}>
+          {rightPlayerName} won
+        </Text>
+      </Pressable>
+      <Pressable
+        disabled={disabled}
+        onPress={() => onSelect("tie")}
+        className={["px-2.5 py-1.5 rounded-lg border bg-surface border-border", disabled ? "opacity-40" : ""].join(" ")}
+      >
+        <Text className="text-brand font-bold text-xs">Tie</Text>
+      </Pressable>
+      <Pressable
+        disabled={disabled}
+        onPress={() => onSelect("void")}
+        className={["px-2.5 py-1.5 rounded-lg border bg-surface border-border", disabled ? "opacity-40" : ""].join(" ")}
+      >
+        <Text className="text-text-secondary font-semibold text-xs">Void</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 function TableRenameButton({
   disabled,
   onPress,
@@ -186,14 +266,19 @@ function TableRenameButton({
 function ActiveTableCard({
   allowsResults,
   canRename,
+  expectedNext,
   isBusy,
+  onStartSuggested,
   onRecord,
   onRename,
+  suggestedOptions,
   table,
 }: {
   allowsResults: boolean;
   canRename: boolean;
+  expectedNext: SessionSuggestionRow | null;
   isBusy: boolean;
+  onStartSuggested: (payload: { pairingId: string; tableNumber: number }) => void;
   onRecord: (payload: {
     encounterId: string;
     maxGames: number;
@@ -202,6 +287,7 @@ function ActiveTableCard({
     winnerPlayerId?: string | null;
   }) => void;
   onRename: (table: SessionTableRow) => void;
+  suggestedOptions: SessionTableSuggestionRow[];
   table: SessionTableRow;
 }) {
   const initialLabel = useMemo(() => {
@@ -214,40 +300,77 @@ function ActiveTableCard({
   React.useEffect(() => {
     setSelectedLabel(initialLabel);
   }, [initialLabel, table.encounter_id]);
+  const [suggestionIndex, setSuggestionIndex] = useState(0);
+  React.useEffect(() => {
+    setSuggestionIndex(0);
+  }, [suggestedOptions.map((option) => option.pairing_id).join("|"), table.encounter_id, table.table_number]);
   const selectedFormat = FORMAT_OPTIONS.find((o) => o.label === selectedLabel) ?? FORMAT_OPTIONS[0];
   const player1Accent = table.player1_id ? playerAccentStyle(table.player1_id) : null;
   const player2Accent = table.player2_id ? playerAccentStyle(table.player2_id) : null;
+  const suggestedPairing = suggestedOptions[suggestionIndex] ?? null;
 
   if (!table.is_active || !table.encounter_id) {
     return (
-      <View className="bg-surface border border-border rounded-2xl p-4 gap-2">
+      <View className="bg-surface border border-border rounded-2xl p-3 gap-2">
         <View className="flex-row items-center flex-wrap gap-1.5">
           <Text className="text-text font-bold text-base">{currentTableLabel(table.table_name, table.table_number)}</Text>
           {canRename ? <TableRenameButton disabled={isBusy} onPress={() => onRename(table)} /> : null}
         </View>
-        <Text className="text-text-secondary text-sm">Open now</Text>
+        {suggestedPairing ? (
+          <>
+            <MatchupPills
+              leftAccent={playerAccentStyle(suggestedPairing.player1_id)}
+              leftName={suggestedPairing.player1_name}
+              rightAccent={playerAccentStyle(suggestedPairing.player2_id)}
+              rightName={suggestedPairing.player2_name}
+            />
+            {allowsResults ? (
+              <View className="flex-row flex-wrap gap-1.5">
+                <Button
+                  size="sm"
+                  disabled={isBusy}
+                  onPress={() => onStartSuggested({ pairingId: suggestedPairing.pairing_id, tableNumber: table.table_number })}
+                >
+                  Use {currentTableLabel(table.table_name, table.table_number)}
+                </Button>
+                {suggestedOptions.length > 1 ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={isBusy}
+                    onPress={() => setSuggestionIndex((currentIndex) => (currentIndex + 1) % suggestedOptions.length)}
+                  >
+                    Skip
+                  </Button>
+                ) : null}
+              </View>
+            ) : (
+              <Text className="text-text-secondary text-sm">🟢 Open now</Text>
+            )}
+          </>
+        ) : (
+          <Text className="text-text-secondary text-sm">🟢 Open now</Text>
+        )}
       </View>
     );
   }
 
   return (
-    <View className="bg-surface border border-brand/30 rounded-2xl p-4 gap-3">
-      <View className="flex-row justify-between items-start gap-3">
-        <View className="gap-1">
-          <View className="flex-row items-center flex-wrap gap-1.5">
-            <Text className="text-text font-bold text-base">{currentTableLabel(table.table_name, table.table_number)}</Text>
-            {canRename ? <TableRenameButton disabled={isBusy} onPress={() => onRename(table)} /> : null}
+    <View className="bg-surface border border-brand/30 rounded-2xl p-3 gap-2">
+      <View className="flex-row items-center gap-2">
+        <View className="flex-row items-center gap-1.5 flex-1 min-w-0">
+          <Text className="text-text font-bold text-base">{currentTableLabel(table.table_name, table.table_number)}</Text>
+          {canRename ? <TableRenameButton disabled={isBusy} onPress={() => onRename(table)} /> : null}
+        </View>
+        {allowsResults ? (
+          <View className="flex-row items-center gap-1 shrink-0">
+            <Text className="text-text-muted text-[10px] font-semibold uppercase tracking-wide">Format</Text>
+            <FormatButtons disabled={isBusy} onSelect={setSelectedLabel} selectedLabel={selectedLabel} />
           </View>
-          <Text className="text-text-secondary text-sm">
-            {defaultTableLabel(table.table_number)} · Encounter {table.encounter_number} · {formatSeriesFormat(selectedFormat.targetWins, selectedFormat.maxGames)}
-          </Text>
-        </View>
-        <View className="items-end gap-2">
-          <Text className="text-brand font-bold text-xs uppercase">Live</Text>
-        </View>
+        ) : null}
       </View>
 
-        <View className="gap-1">
+      <View className="gap-1">
           <MatchupPills
             leftAccent={player1Accent}
             leftName={table.player1_name ?? "Player 1"}
@@ -256,49 +379,40 @@ function ActiveTableCard({
           />
         </View>
 
-      {allowsResults && (
-        <View className="gap-2">
-          <Text className="text-text-muted text-xs font-semibold uppercase tracking-wide">Format</Text>
-          <FormatButtons disabled={isBusy} onSelect={setSelectedLabel} selectedLabel={selectedLabel} />
-        </View>
-      )}
-
       {allowsResults ? (
-        <View className="flex-row flex-wrap gap-2">
-          <Pressable
-            disabled={isBusy}
-            onPress={() => onRecord({ encounterId: table.encounter_id!, maxGames: selectedFormat.maxGames, outcome: "player1_win", targetWins: selectedFormat.targetWins, winnerPlayerId: table.player1_id })}
-            className={["px-3 py-2 rounded-xl border", isBusy ? "opacity-40" : ""].join(" ")}
-            style={player1Accent ? { backgroundColor: player1Accent.backgroundColor, borderColor: player1Accent.borderColor } : undefined}
-          >
-            <Text className="font-bold text-sm" style={player1Accent ? { color: player1Accent.color } : undefined}>
-              {table.player1_name} won
-            </Text>
-          </Pressable>
-          <Pressable
-            disabled={isBusy}
-            onPress={() => onRecord({ encounterId: table.encounter_id!, maxGames: selectedFormat.maxGames, outcome: "player2_win", targetWins: selectedFormat.targetWins, winnerPlayerId: table.player2_id })}
-            className={["px-3 py-2 rounded-xl border", isBusy ? "opacity-40" : ""].join(" ")}
-            style={player2Accent ? { backgroundColor: player2Accent.backgroundColor, borderColor: player2Accent.borderColor } : undefined}
-          >
-            <Text className="font-bold text-sm" style={player2Accent ? { color: player2Accent.color } : undefined}>
-              {table.player2_name} won
-            </Text>
-          </Pressable>
-          <Pressable
-            disabled={isBusy}
-            onPress={() => onRecord({ encounterId: table.encounter_id!, maxGames: selectedFormat.maxGames, outcome: "tie", targetWins: selectedFormat.targetWins })}
-            className={["px-3 py-2 rounded-xl border bg-surface border-border", isBusy ? "opacity-40" : ""].join(" ")}
-          >
-            <Text className="text-brand font-bold text-sm">Tie</Text>
-          </Pressable>
-          <Button size="sm" variant="secondary" disabled={isBusy} onPress={() => onRecord({ encounterId: table.encounter_id!, maxGames: selectedFormat.maxGames, outcome: "void", targetWins: selectedFormat.targetWins })}>
-            Void
-          </Button>
-        </View>
+        <OutcomeButtons
+          disabled={isBusy}
+          leftPlayerId={table.player1_id}
+          leftPlayerName={table.player1_name ?? "Player 1"}
+          onSelect={(outcome, winnerPlayerId) =>
+            onRecord({
+              encounterId: table.encounter_id!,
+              maxGames: selectedFormat.maxGames,
+              outcome,
+              targetWins: selectedFormat.targetWins,
+              winnerPlayerId,
+            })
+          }
+          rightPlayerId={table.player2_id}
+          rightPlayerName={table.player2_name ?? "Player 2"}
+        />
       ) : (
         <Text className="text-text-secondary text-sm">Read-only while other editors run the floor.</Text>
       )}
+
+      {expectedNext ? (
+        <View className="bg-surface-raised border border-border rounded-xl p-2.5 gap-1.5">
+          <Text className="text-text-muted text-xs font-semibold uppercase tracking-wide">
+            ✨ Expected Next
+          </Text>
+          <MatchupPills
+            leftAccent={playerAccentStyle(expectedNext.player1_id)}
+            leftName={expectedNext.player1_name}
+            rightAccent={playerAccentStyle(expectedNext.player2_id)}
+            rightName={expectedNext.player2_name}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -451,9 +565,12 @@ function CorrectionDialog({
 
   return (
     <Dialog visible={Boolean(encounter)} onClose={onClose} title="Correct result">
-      <Text className="text-text-secondary text-sm">
-        {encounter.player1_name} vs {encounter.player2_name}
-      </Text>
+      <MatchupPills
+        leftAccent={playerAccentStyle(encounter.player1_id)}
+        leftName={encounter.player1_name}
+        rightAccent={playerAccentStyle(encounter.player2_id)}
+        rightName={encounter.player2_name}
+      />
 
       <View className="gap-2">
         <Text className="text-text-muted text-xs font-semibold uppercase tracking-wide">Format</Text>
@@ -462,20 +579,23 @@ function CorrectionDialog({
 
       <Input label="Reason (optional)" value={reason} onChangeText={setReason} placeholder="Mistyped winner, table replayed, etc." />
 
-      <View className="flex-row flex-wrap gap-2">
-        <Button size="sm" disabled={isSubmitting} onPress={() => onSubmit({ encounterId: encounter.id, maxGames: selectedFormat.maxGames, outcome: "player1_win", reason, targetWins: selectedFormat.targetWins, winnerPlayerId: encounter.player1_id })}>
-          {encounter.player1_name} won
-        </Button>
-        <Button size="sm" disabled={isSubmitting} onPress={() => onSubmit({ encounterId: encounter.id, maxGames: selectedFormat.maxGames, outcome: "tie", reason, targetWins: selectedFormat.targetWins })}>
-          Tie
-        </Button>
-        <Button size="sm" variant="secondary" disabled={isSubmitting} onPress={() => onSubmit({ encounterId: encounter.id, maxGames: selectedFormat.maxGames, outcome: "void", reason, targetWins: selectedFormat.targetWins })}>
-          Void
-        </Button>
-        <Button size="sm" disabled={isSubmitting} onPress={() => onSubmit({ encounterId: encounter.id, maxGames: selectedFormat.maxGames, outcome: "player2_win", reason, targetWins: selectedFormat.targetWins, winnerPlayerId: encounter.player2_id })}>
-          {encounter.player2_name} won
-        </Button>
-      </View>
+      <OutcomeButtons
+        disabled={isSubmitting}
+        leftPlayerId={encounter.player1_id}
+        leftPlayerName={encounter.player1_name}
+        onSelect={(outcome, winnerPlayerId) =>
+          onSubmit({
+            encounterId: encounter.id,
+            maxGames: selectedFormat.maxGames,
+            outcome,
+            reason,
+            targetWins: selectedFormat.targetWins,
+            winnerPlayerId,
+          })
+        }
+        rightPlayerId={encounter.player2_id}
+        rightPlayerName={encounter.player2_name}
+      />
     </Dialog>
   );
 }
@@ -540,10 +660,28 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
     [detail?.tables]
   );
 
-  const openTables = useMemo(
-    () => (detail?.tables ?? []).filter((table) => !table.is_active),
-    [detail?.tables]
-  );
+  const tableSuggestionsByTable = useMemo(() => {
+    if (!detail) {
+      return {};
+    }
+
+    return detail.tableSuggestions.reduce<Record<string, SessionTableSuggestionRow[]>>((accumulator, suggestion) => {
+      const key = String(suggestion.table_number);
+      accumulator[key] = [...(accumulator[key] ?? []), suggestion];
+      return accumulator;
+    }, {});
+  }, [detail]);
+  const expectedNextByTable = useMemo(() => {
+    if (!detail) {
+      return {};
+    }
+
+    return Object.fromEntries(buildExpectedNextByTable({
+      completedEncounters: detail.completedEncounters,
+      players: detail.players,
+      tables: detail.tables,
+    }).map((entry) => [entry.tableNumber, entry.suggestion]));
+  }, [detail]);
 
   const allowsEditing = Boolean(detail && detail.session.status === "active");
 
@@ -559,7 +697,7 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
         title={detail?.session.title ?? "Session"}
         subtitle={
           detail
-            ? `${formatCoverage(detail.session)} · ${detail.session.active_table_count}/${detail.session.table_count} busy · ${detail.session.completed_encounter_count} done`
+            ? `${detail.session.active_table_count}/${detail.session.table_count} busy · ${detail.session.completed_encounter_count} done`
             : undefined
         }
         backButton={backButton}
@@ -584,60 +722,23 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
           <Text className="text-text-secondary text-sm py-5">Could not load this session.</Text>
         ) : (
           <View className="gap-3">
-            <Text className="text-text font-bold text-lg mt-1">Tables</Text>
+            <Text className="text-text font-bold text-lg mt-1">🪑 Tables</Text>
             {detail.tables.map((table) => (
               <ActiveTableCard
                 key={table.table_number}
                 allowsResults={allowsEditing}
                 canRename={isAdmin}
+                expectedNext={expectedNextByTable[table.table_number] ?? null}
                 isBusy={isBusy}
+                onStartSuggested={({ pairingId, tableNumber }) => startMutation.mutate({ pairingId, sessionId, tableNumber })}
                 onRecord={(payload) => recordMutation.mutate(payload)}
                 onRename={setRenamingTable}
+                suggestedOptions={tableSuggestionsByTable[String(table.table_number)] ?? []}
                 table={table}
               />
             ))}
 
-            <Text className="text-text font-bold text-lg mt-2">Next up</Text>
-            {detail.suggestions.length === 0 ? (
-              <Text className="text-text-muted text-sm py-1">
-                {openTables.length === 0 ? "All tables are busy right now." : "No eligible pair available until a table finishes."}
-              </Text>
-            ) : (
-              detail.suggestions.slice(0, 6).map((suggestion) => (
-                <View key={suggestion.pairing_id} className="bg-surface border border-border rounded-2xl p-4 gap-3">
-                  <View className="gap-1">
-                    <MatchupPills
-                      leftAccent={playerAccentStyle(suggestion.player1_id)}
-                      leftName={suggestion.player1_name}
-                      rightAccent={playerAccentStyle(suggestion.player2_id)}
-                      rightName={suggestion.player2_name}
-                    />
-                    <Text className="text-text-muted text-xs">
-                      #{suggestion.suggestion_rank} · {suggestionSubtitle(suggestion)}
-                    </Text>
-                  </View>
-                  {allowsEditing && openTables.length > 0 ? (
-                    <View className="flex-row flex-wrap gap-2">
-                      {openTables.map((table) => (
-                        <Button
-                          key={table.table_number}
-                          size="sm"
-                          variant={suggestion.suggestion_rank === 1 ? "primary" : "secondary"}
-                          disabled={isBusy}
-                          onPress={() => startMutation.mutate({ pairingId: suggestion.pairing_id, sessionId, tableNumber: table.table_number })}
-                        >
-                          Use {currentTableLabel(table.table_name, table.table_number)}
-                        </Button>
-                      ))}
-                    </View>
-                  ) : (
-                    <Text className="text-text-secondary text-sm">Waiting for an open table.</Text>
-                  )}
-                </View>
-              ))
-            )}
-
-            <Text className="text-text font-bold text-lg mt-2">Completed</Text>
+            <Text className="text-text font-bold text-lg mt-2">✅ Completed</Text>
             {detail.completedEncounters.length === 0 ? (
               <Text className="text-text-muted text-sm py-1">No completed encounters yet.</Text>
             ) : (
@@ -653,12 +754,11 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
               ))
             )}
 
-            <Text className="text-text font-bold text-lg mt-2">Defaults</Text>
+            <Text className="text-text font-bold text-lg mt-2">⚙️ Defaults</Text>
             <View className="bg-surface border border-border rounded-2xl p-4 gap-2">
               <Text className="text-text font-semibold text-sm">
                 {detail.session.table_count} tables · {formatSeriesFormat(detail.session.default_target_wins, detail.session.default_max_games)}
               </Text>
-              <Text className="text-text-secondary text-sm">{formatCoverage(detail.session)}</Text>
               {allowsEditing && activeTableCount > 0 ? (
                 <Text className="text-text-muted text-sm">
                   End session unlocks after you record the {activeTableCount} active table{activeTableCount === 1 ? "" : "s"}.
@@ -666,7 +766,7 @@ export function SessionDetailScreen({ sessionId }: { sessionId: string }) {
               ) : null}
             </View>
 
-            <Text className="text-text font-bold text-lg mt-2">Roster</Text>
+            <Text className="text-text font-bold text-lg mt-2">👥 Roster</Text>
             <View className="bg-surface border border-border rounded-2xl p-4 gap-3">
               <View className="flex-row flex-wrap gap-2">
                 {detail.players.map((player) => (

@@ -33,9 +33,8 @@ function sessionListMeta(session: SessionSummaryRow) {
   const tables = `${session.table_count ?? 1} tables`;
 
   if (session.status === "active") {
-    const covered = `${session.covered_pair_count ?? 0}/${session.unique_pair_count ?? 0} pairs`;
     const live = `${session.active_table_count ?? 0} live`;
-    return `${players} · ${tables} · ${covered} · ${live}`;
+    return `${players} · ${tables} · ${live}`;
   }
 
   return `${players} · ${tables} · ${session.completed_encounter_count ?? 0} encounters`;

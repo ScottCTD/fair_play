@@ -35,6 +35,7 @@ import type {
   SessionRosterPlayerRow,
   SessionSuggestionRow,
   SessionSummaryRow,
+  SessionTableSuggestionRow,
   SessionTableRow,
 } from "@/features/shared/types";
 
@@ -45,7 +46,7 @@ export async function listSessions() {
       const { data, error } = await supabase
         .from("session_summaries_view")
         .select(
-          "id, title, status, created_at, completed_at, table_count, default_target_wins, default_max_games, player_count, unique_pair_count, covered_pair_count, active_table_count, open_table_count, completed_encounter_count"
+          "id, title, status, created_at, completed_at, table_count, default_target_wins, default_max_games, player_count, active_table_count, open_table_count, completed_encounter_count"
         )
         .order("created_at", { ascending: false });
 
@@ -59,11 +60,11 @@ export async function listSessions() {
 }
 
 export async function getSessionDetail(sessionId: string): Promise<SessionDetail> {
-  const [sessionResult, playersResult, tablesResult, completedResult, suggestionsResult] = await Promise.all([
+  const [sessionResult, playersResult, tablesResult, completedResult, suggestionsResult, tableSuggestionsResult] = await Promise.all([
     supabase
       .from("session_summaries_view")
       .select(
-        "id, title, status, created_at, completed_at, table_count, default_target_wins, default_max_games, player_count, unique_pair_count, covered_pair_count, active_table_count, open_table_count, completed_encounter_count"
+        "id, title, status, created_at, completed_at, table_count, default_target_wins, default_max_games, player_count, active_table_count, open_table_count, completed_encounter_count"
       )
       .eq("id", sessionId)
       .single(),
@@ -89,6 +90,9 @@ export async function getSessionDetail(sessionId: string): Promise<SessionDetail
     supabase.rpc("list_session_suggestions", {
       p_session_id: sessionId,
     }),
+    supabase.rpc("list_session_table_suggestions", {
+      p_session_id: sessionId,
+    }),
   ]);
 
   if (sessionResult.error) {
@@ -106,12 +110,16 @@ export async function getSessionDetail(sessionId: string): Promise<SessionDetail
   if (suggestionsResult.error) {
     throw suggestionsResult.error;
   }
+  if (tableSuggestionsResult.error) {
+    throw tableSuggestionsResult.error;
+  }
 
   return {
     session: sessionResult.data as SessionSummaryRow,
     players: (playersResult.data ?? []) as SessionRosterPlayerRow[],
     tables: (tablesResult.data ?? []) as SessionTableRow[],
     suggestions: (suggestionsResult.data ?? []) as SessionSuggestionRow[],
+    tableSuggestions: (tableSuggestionsResult.data ?? []) as SessionTableSuggestionRow[],
     completedEncounters: (completedResult.data ?? []) as SessionEncounterRow[],
   };
 }

@@ -63,8 +63,6 @@ export type SessionSummaryRow = {
   default_target_wins: number;
   default_max_games: number;
   player_count: number;
-  unique_pair_count: number;
-  covered_pair_count: number;
   active_table_count: number;
   open_table_count: number;
   completed_encounter_count: number;
@@ -108,6 +106,20 @@ export type SessionSuggestionRow = {
   suggestion_rank: number;
 };
 
+export type SessionTableSuggestionRow = {
+  table_number: number;
+  option_rank: number;
+  pairing_id: string;
+  player1_id: string;
+  player1_name: string;
+  player2_id: string;
+  player2_name: string;
+  completed_count: number;
+  last_completed_at: string | null;
+  player1_last_active_at: string | null;
+  player2_last_active_at: string | null;
+};
+
 export type SessionEncounterRow = {
   id: string;
   session_id: string;
@@ -136,5 +148,6 @@ export type SessionDetail = {
   players: SessionRosterPlayerRow[];
   tables: SessionTableRow[];
   suggestions: SessionSuggestionRow[];
+  tableSuggestions: SessionTableSuggestionRow[];
   completedEncounters: SessionEncounterRow[];
 };
