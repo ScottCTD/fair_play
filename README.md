@@ -4,7 +4,7 @@ Fair Play is an Expo app for running live multi-table table-tennis sessions agai
 
 The app talks directly to Supabase for auth, persistence, scheduling state, and ratings. There is no custom backend server to deploy.
 
-![Fair Play session screen](docs/images/app-snapshot.png)
+<img src="docs/images/app-snapshot.png" alt="Fair Play session screen" width="420" />
 
 ## ✨ What It Includes
 
